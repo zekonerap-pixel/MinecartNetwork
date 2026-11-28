@@ -444,12 +444,13 @@ public sealed class MinecartMenu : IClickableMenu
     {
         if (row.Category is not null)
         {
-            if (!this.collapsedCategories.Add(row.Category))
-                this.collapsedCategories.Remove(row.Category);
+            bool isCollapsed = this.collapsedCategories.Contains(row.Category);
+            if (isCollapsed)
+                this.OpenExclusiveCategory(row.Category, focusFirstDestination: true);
+            else
+                this.CollapseCategory(row.Category);
 
             Game1.playSound("shwip");
-            this.BuildRows();
-            this.EnsureSelectedVisible();
             return;
         }
 
@@ -539,23 +540,97 @@ public sealed class MinecartMenu : IClickableMenu
 
     private void SetSelectedCategoryCollapsed(bool collapsed)
     {
-        if (this.selectedIndex < 0 || this.selectedIndex >= this.visibleRows.Count)
+        string? category = this.GetSelectedCategoryContext();
+        if (category is null)
             return;
 
-        MenuRow row = this.visibleRows[this.selectedIndex];
-        if (row.Category is null)
-            return;
+        bool isCollapsed = this.collapsedCategories.Contains(category);
+        if (collapsed)
+        {
+            if (isCollapsed)
+                return;
 
-        bool changed = collapsed
-            ? this.collapsedCategories.Add(row.Category)
-            : this.collapsedCategories.Remove(row.Category);
+            this.CollapseCategory(category);
+        }
+        else
+        {
+            if (!isCollapsed)
+                return;
 
-        if (!changed)
-            return;
+            this.OpenExclusiveCategory(category, focusFirstDestination: true);
+        }
 
         Game1.playSound("shwip");
+    }
+
+    private string? GetSelectedCategoryContext()
+    {
+        if (this.selectedIndex < 0 || this.selectedIndex >= this.visibleRows.Count)
+            return null;
+
+        MenuRow row = this.visibleRows[this.selectedIndex];
+        return row.Category ?? row.Destination?.Category;
+    }
+
+    private void OpenExclusiveCategory(string category, bool focusFirstDestination)
+    {
+        this.collapsedCategories.Clear();
+        foreach (MenuGroup group in this.destinationGroups)
+            this.collapsedCategories.Add(group.Category);
+
+        this.collapsedCategories.Remove(category);
         this.BuildRows();
+        this.FocusCategory(category, focusFirstDestination);
+    }
+
+    private void CollapseCategory(string category)
+    {
+        this.collapsedCategories.Add(category);
+        this.BuildRows();
+
+        int categoryIndex = this.FindCategoryRowIndex(category);
+        if (categoryIndex >= 0)
+        {
+            this.selectedIndex = categoryIndex;
+            this.EnsureSelectedVisible();
+        }
+    }
+
+    private void FocusCategory(string category, bool focusFirstDestination)
+    {
+        int categoryIndex = this.FindCategoryRowIndex(category);
+        if (categoryIndex < 0)
+            return;
+
+        MenuRow categoryRow = this.visibleRows[categoryIndex];
+
+        // Put the opened accordion section at the top of the content viewport whenever
+        // possible. This makes the newly opened submenu the visual focus even with mouse.
+        int desiredScrollOffset = this.scrollOffset + (categoryRow.Bounds.Top - this.ContentTop);
+        this.scrollOffset = Math.Clamp(desiredScrollOffset, 0, this.maxScroll);
+        this.BuildRows();
+
+        categoryIndex = this.FindCategoryRowIndex(category);
+        if (categoryIndex < 0)
+            return;
+
+        int focusIndex = categoryIndex;
+        if (focusFirstDestination
+            && categoryIndex + 1 < this.visibleRows.Count
+            && this.visibleRows[categoryIndex + 1].Destination is not null)
+        {
+            focusIndex = categoryIndex + 1;
+        }
+
+        this.selectedIndex = focusIndex;
         this.EnsureSelectedVisible();
+    }
+
+    private int FindCategoryRowIndex(string category)
+    {
+        return this.visibleRows.FindIndex(row =>
+            row.Category is not null
+            && row.Category.Equals(category, StringComparison.OrdinalIgnoreCase));
     }
 
     private void EnsureSelectedVisible()

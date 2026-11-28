@@ -2,7 +2,7 @@
 
 Early development version of a Stardew Valley SMAPI mod which lets players create named minecart stations and use them together with the game's minecart destinations in an expandable travel network.
 
-## Current milestone: 0.1.0-alpha.20
+## Current milestone: 0.1.0-alpha.21
 
 Implemented foundation:
 
@@ -41,6 +41,8 @@ Implemented foundation:
 - action cursor appears while hovering an in-range custom minecart;
 - left click over the cart or use the configured action button to open the network;
 - collapsible destination categories and scroll support;
+- destination categories now behave as an accordion: opening one automatically closes every other category;
+- opening a category moves it into view and focuses its first destination for keyboard/controller navigation;
 - hover feedback for categories, destinations, and management controls;
 - custom and vanilla minecart destinations share the same menu;
 - vanilla and compatible modded minecart menus are routed into the unified UI through Harmony;
@@ -126,7 +128,7 @@ The procedural fallback already follows the desired visual composition: compact 
 
 ## Next milestone
 
-- validate the alpha.20 farmhouse-upgrade recovery flow in-game;
+- validate the alpha.21 accordion destination-menu navigation in-game;
 - define and integrate final directional pixel-art frames for cart, track section, and mine entrance;
 - add travel animation, sounds, and effects;
 - expand compatibility rules for unusual third-party network metadata/payment systems;
