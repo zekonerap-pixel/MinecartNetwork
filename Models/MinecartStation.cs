@@ -2,6 +2,10 @@ namespace MinecartNetwork.Models;
 
 public sealed class MinecartStation
 {
+    public const string PlacementActive = "Active";
+    public const string PlacementNeedsRelocation = "NeedsRelocation";
+    public const string PlacementLocationMissing = "LocationMissing";
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Minecart";
     public string LocationName { get; set; } = "";
@@ -28,6 +32,15 @@ public sealed class MinecartStation
     public bool IsEnabled { get; set; } = true;
     public long CreatedByPlayerId { get; set; }
 
+    // Recovery state is persisted independently from IsEnabled so a map update can
+    // temporarily remove a station from gameplay without deleting any player data.
+    public string PlacementStatus { get; set; } = PlacementActive;
+
+    // A compact snapshot of structural passability/building occupancy for the station
+    // footprint. Visual/seasonal tile art isn't included, so cosmetic map changes don't
+    // invalidate a station.
+    public string? PlacementStructuralSignature { get; set; }
+
     // Visual mode:
     // Default   -> use the three global GMCM styles.
     // Automatic -> choose a complete visual set from the station's region.
@@ -42,4 +55,19 @@ public sealed class MinecartStation
     public List<RemovedWorldObject> ClearedObjects { get; set; } = new();
 
     public bool HasPhysicalMinecart => this.VisualTileX.HasValue && this.VisualTileY.HasValue;
+
+    public bool IsPlacementActive => NormalizePlacementStatus(this.PlacementStatus) == PlacementActive;
+
+    public bool IsOperational => this.IsEnabled && this.IsPlacementActive;
+
+    public bool RequiresRelocation => this.HasPhysicalMinecart && !this.IsPlacementActive;
+
+    public static string NormalizePlacementStatus(string? value)
+    {
+        if (string.Equals(value, PlacementNeedsRelocation, StringComparison.OrdinalIgnoreCase))
+            return PlacementNeedsRelocation;
+        if (string.Equals(value, PlacementLocationMissing, StringComparison.OrdinalIgnoreCase))
+            return PlacementLocationMissing;
+        return PlacementActive;
+    }
 }

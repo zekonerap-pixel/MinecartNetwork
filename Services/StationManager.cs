@@ -1,3 +1,4 @@
+using Microsoft.Xna.Framework;
 using MinecartNetwork.Models;
 using StardewModdingAPI;
 using StardewValley;
@@ -51,6 +52,7 @@ public sealed class StationManager
                 StationGeometry.MaxTrackLength
             );
             station.ClearedObjects ??= new List<RemovedWorldObject>();
+            station.PlacementStatus = MinecartStation.NormalizePlacementStatus(station.PlacementStatus);
         }
 
         this.monitor.Log($"Loaded {this.Data.Stations.Count} custom minecart station(s).", LogLevel.Debug);
@@ -92,7 +94,8 @@ public sealed class StationManager
             FacingDirection = Game1.player.FacingDirection,
             HasTracks = hasTracks,
             HasWallHole = hasWallHole,
-            CreatedByPlayerId = Game1.player.UniqueMultiplayerID
+            CreatedByPlayerId = Game1.player.UniqueMultiplayerID,
+            PlacementStatus = MinecartStation.PlacementActive
         };
 
         this.Data.Stations.Add(station);
@@ -135,7 +138,8 @@ public sealed class StationManager
             TrackLength = trackLength,
             HasTracks = hasTracks,
             HasWallHole = hasWallHole,
-            CreatedByPlayerId = Game1.player.UniqueMultiplayerID
+            CreatedByPlayerId = Game1.player.UniqueMultiplayerID,
+            PlacementStatus = MinecartStation.PlacementActive
         };
 
         GameLocation? location = Game1.getLocationFromName(locationName);
@@ -152,6 +156,7 @@ public sealed class StationManager
                     hasWallHole
                 )
             );
+            station.PlacementStructuralSignature = this.CaptureStructuralSignature(location, station);
         }
 
         this.Data.Stations.Add(station);
@@ -263,8 +268,232 @@ public sealed class StationManager
                 hasWallHole
             )
         );
+        station.PlacementStatus = MinecartStation.PlacementActive;
+        station.PlacementStructuralSignature = this.CaptureStructuralSignature(destination, station);
         this.Save();
         return true;
+    }
+
+    public bool RecoverPlaced(
+        string id,
+        string locationName,
+        int cartTileX,
+        int cartTileY,
+        int warpTileX,
+        int warpTileY,
+        bool hasTracks,
+        bool hasWallHole,
+        int stationDirection,
+        int trackLength)
+    {
+        MinecartStation? station = this.GetById(id);
+        if (station is null || !station.HasPhysicalMinecart)
+            return false;
+
+        GameLocation? destination = Game1.getLocationFromName(locationName);
+        if (destination is null)
+            return false;
+
+        stationDirection = StationGeometry.NormalizeDirection(stationDirection);
+        trackLength = Math.Clamp(trackLength, StationGeometry.MinTrackLength, StationGeometry.MaxTrackLength);
+
+        // A recovery move follows a map replacement/upgrade. Old cleared-object snapshots
+        // belong to the previous map state and must never block or overwrite the new layout.
+        if (station.ClearedObjects.Count > 0)
+        {
+            this.monitor.Log(
+                $"Discarding {station.ClearedObjects.Count} stale cleared-object snapshot(s) while recovering station '{station.Name}'.",
+                LogLevel.Debug
+            );
+            station.ClearedObjects.Clear();
+        }
+
+        station.LocationName = locationName;
+        station.VisualTileX = cartTileX;
+        station.VisualTileY = cartTileY;
+        station.TileX = warpTileX;
+        station.TileY = warpTileY;
+        station.FacingDirection = (stationDirection + 2) % 4;
+        station.StationDirection = stationDirection;
+        station.TrackLength = trackLength;
+        station.HasTracks = hasTracks;
+        station.HasWallHole = hasWallHole;
+        station.ClearedObjects = this.environment.Prepare(
+            destination,
+            StationGeometry.GetConstructionTiles(
+                cartTileX,
+                cartTileY,
+                stationDirection,
+                trackLength,
+                hasTracks,
+                hasWallHole
+            )
+        );
+        station.PlacementStatus = MinecartStation.PlacementActive;
+        station.PlacementStructuralSignature = this.CaptureStructuralSignature(destination, station);
+        this.Save();
+        return true;
+    }
+
+    public IReadOnlyList<MinecartStation> RevalidatePlacements()
+    {
+        if (!Context.IsWorldReady || !Context.IsMainPlayer)
+            return Array.Empty<MinecartStation>();
+
+        var newlyInvalid = new List<MinecartStation>();
+        bool changed = false;
+
+        foreach (MinecartStation station in this.Data.Stations)
+        {
+            station.PlacementStatus = MinecartStation.NormalizePlacementStatus(station.PlacementStatus);
+
+            if (!station.HasPhysicalMinecart)
+                continue;
+
+            string? currentSignature;
+            string nextStatus = this.GetPlacementStatus(station, out currentSignature);
+
+            if (string.IsNullOrWhiteSpace(station.PlacementStructuralSignature)
+                && !string.IsNullOrWhiteSpace(currentSignature)
+                && nextStatus == MinecartStation.PlacementActive)
+            {
+                // Older saves have no baseline. Adopt the first structurally valid map state
+                // without forcing players to rebuild existing stations.
+                station.PlacementStructuralSignature = currentSignature;
+                changed = true;
+            }
+
+            if (station.PlacementStatus == nextStatus)
+                continue;
+
+            bool becameInvalid = nextStatus != MinecartStation.PlacementActive;
+            station.PlacementStatus = nextStatus;
+            changed = true;
+
+            if (becameInvalid)
+                newlyInvalid.Add(station);
+
+            this.monitor.Log(
+                $"Station '{station.Name}' recovery state changed to {nextStatus}.",
+                becameInvalid ? LogLevel.Warn : LogLevel.Info
+            );
+        }
+
+        if (changed)
+            this.Save();
+
+        return newlyInvalid;
+    }
+
+    private string GetPlacementStatus(MinecartStation station, out string? currentSignature)
+    {
+        currentSignature = null;
+
+        GameLocation? location = Game1.getLocationFromName(station.LocationName);
+        if (location is null)
+            return MinecartStation.PlacementLocationMissing;
+
+        try
+        {
+            if (!this.IsStructurallyValid(location, station))
+                return MinecartStation.PlacementNeedsRelocation;
+
+            currentSignature = this.CaptureStructuralSignature(location, station);
+
+            if (!string.IsNullOrWhiteSpace(station.PlacementStructuralSignature)
+                && !string.Equals(
+                    station.PlacementStructuralSignature,
+                    currentSignature,
+                    StringComparison.Ordinal))
+            {
+                return MinecartStation.PlacementNeedsRelocation;
+            }
+
+            return MinecartStation.PlacementActive;
+        }
+        catch (Exception ex)
+        {
+            this.monitor.Log(
+                $"Failed validating station '{station.Name}' after a map change: {ex.Message}",
+                LogLevel.Warn
+            );
+            return MinecartStation.PlacementNeedsRelocation;
+        }
+    }
+
+    private bool IsStructurallyValid(GameLocation location, MinecartStation station)
+    {
+        if (!station.HasPhysicalMinecart || location.Map.Layers.Count == 0)
+            return false;
+
+        IReadOnlyList<Point> constructionTiles = StationGeometry.GetConstructionTiles(
+            station.VisualTileX!.Value,
+            station.VisualTileY!.Value,
+            station.StationDirection,
+            station.TrackLength,
+            station.HasTracks,
+            station.HasWallHole
+        );
+        Point arrivalTile = StationGeometry.GetArrivalTile(
+            station.VisualTileX.Value,
+            station.VisualTileY.Value,
+            station.StationDirection
+        );
+
+        int width = location.Map.Layers[0].LayerWidth;
+        int height = location.Map.Layers[0].LayerHeight;
+
+        foreach (Point tile in constructionTiles.Append(arrivalTile))
+        {
+            if (tile.X < 0 || tile.Y < 0 || tile.X >= width || tile.Y >= height)
+                return false;
+        }
+
+        Vector2 arrival = new(arrivalTile.X, arrivalTile.Y);
+        return !location.IsTileOccupiedBy(
+                arrival,
+                CollisionMask.Buildings,
+                ignorePassables: CollisionMask.Flooring)
+            && location.isTilePassable(
+                new xTile.Dimensions.Location(arrivalTile.X, arrivalTile.Y),
+                Game1.viewport);
+    }
+
+    private string CaptureStructuralSignature(GameLocation location, MinecartStation station)
+    {
+        IReadOnlyList<Point> constructionTiles = StationGeometry.GetConstructionTiles(
+            station.VisualTileX!.Value,
+            station.VisualTileY!.Value,
+            station.StationDirection,
+            station.TrackLength,
+            station.HasTracks,
+            station.HasWallHole
+        );
+        Point arrivalTile = StationGeometry.GetArrivalTile(
+            station.VisualTileX.Value,
+            station.VisualTileY.Value,
+            station.StationDirection
+        );
+
+        int width = location.Map.Layers.Count > 0 ? location.Map.Layers[0].LayerWidth : 0;
+        int height = location.Map.Layers.Count > 0 ? location.Map.Layers[0].LayerHeight : 0;
+        var parts = new List<string> { $"{width}x{height}" };
+
+        foreach (Point tile in constructionTiles.Append(arrivalTile))
+        {
+            bool inBounds = tile.X >= 0 && tile.Y >= 0 && tile.X < width && tile.Y < height;
+            bool passable = inBounds && location.isTilePassable(
+                new xTile.Dimensions.Location(tile.X, tile.Y),
+                Game1.viewport);
+            bool building = inBounds && location.IsTileOccupiedBy(
+                new Vector2(tile.X, tile.Y),
+                CollisionMask.Buildings,
+                ignorePassables: CollisionMask.Flooring);
+
+            parts.Add($"{tile.X},{tile.Y}:{(passable ? 1 : 0)}{(building ? 1 : 0)}");
+        }
+
+        return string.Join("|", parts);
     }
 
     public IReadOnlyList<MinecartStation> FindMatches(string query)

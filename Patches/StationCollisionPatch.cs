@@ -32,7 +32,7 @@ internal static class StationCollisionPatch
 
             foreach (MinecartStation station in stations.Stations)
             {
-                if (!station.IsEnabled
+                if (!station.IsOperational
                     || !station.HasPhysicalMinecart
                     || !station.LocationName.Equals(locationName, StringComparison.OrdinalIgnoreCase))
                     continue;

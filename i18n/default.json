@@ -6,7 +6,7 @@
   "menu.scroll": "Use the mouse wheel or scrollbar to scroll",
   "menu.edit-station": "Edit this station",
   "management.title": "Minecart Network Management",
-  "management.description": "Build a new station in your current location. Travel still requires interacting with a minecart.",
+  "management.description": "Build new stations and recover any station affected by a map or location change. Travel still requires interacting with a minecart.",
   "management.build": "Build new station — {{cost}}g",
   "management.balance": "Available funds: {{money}}g",
   "management.locked": "Repair the valley's minecart network before building custom stations.",
@@ -89,5 +89,14 @@
   "placement.options": "Tracks: {{tracks}}  ·  Mine entrance: {{hole}}",
   "placement.geometry": "Direction: {{direction}}  ·  Track sections between tunnel and minecart: {{length}}",
   "placement.valid": "Valid position · only the green arrival tile must remain clear",
-  "placement.invalid": "Invalid position: {{reason}}"
+  "placement.invalid": "Invalid position: {{reason}}",
+  "management.attention-title": "Stations requiring attention: {{count}}",
+  "management.attention-none": "All custom stations are structurally valid.",
+  "management.attention-range": "Showing {{first}}–{{last}} of {{count}} · use the mouse wheel to scroll",
+  "management.attention-relocate": "{{name}} — map changed · reposition for free",
+  "management.attention-missing": "{{name}} — {{location}} is unavailable · reposition for free",
+  "management.recovery-could-not-start": "This station can't be repositioned right now.",
+  "management.recovery-notice": "{{count}} Minecart Network station(s) require attention. Press the management key to reposition them for free.",
+  "placement.recover-title": "Recovering: {{name}}  ·  {{category}}",
+  "placement.recover-controls": "Left click/A: recover here  |  R/X: rotate  |  Q/E or LB/RB: length  |  T: tracks  |  H: entrance  |  Right click/Esc/B: cancel"
 }

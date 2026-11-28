@@ -9,17 +9,20 @@ public sealed class ManagementMenuController
 {
     private readonly IModHelper helper;
     private readonly VanillaMinecartService vanillaMinecarts;
+    private readonly StationManager stations;
     private readonly PlacementManager placement;
     private readonly ModConfig config;
 
     public ManagementMenuController(
         IModHelper helper,
         VanillaMinecartService vanillaMinecarts,
+        StationManager stations,
         PlacementManager placement,
         ModConfig config)
     {
         this.helper = helper;
         this.vanillaMinecarts = vanillaMinecarts;
+        this.stations = stations;
         this.placement = placement;
         this.config = config;
     }
@@ -51,9 +54,12 @@ public sealed class ManagementMenuController
             return;
         }
 
+        this.stations.RevalidatePlacements();
+
         Game1.playSound("bigSelect");
         Game1.activeClickableMenu = new NetworkManagementMenu(
             this.helper,
+            this.stations,
             this.placement,
             this.config
         );

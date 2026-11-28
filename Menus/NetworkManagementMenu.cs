@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using MinecartNetwork.Models;
 using MinecartNetwork.Services;
 using StardewModdingAPI;
 using StardewValley;
@@ -10,23 +11,33 @@ namespace MinecartNetwork.Menus;
 
 public sealed class NetworkManagementMenu : IClickableMenu
 {
-    private const int PreferredWidth = 620;
-    private const int PreferredHeight = 360;
+    private const int PreferredWidth = 660;
+    private const int PreferredHeight = 590;
     private const int ViewportMargin = 48;
+    private const int MaxVisibleAttentionRows = 4;
+    private const int AttentionRowHeight = 52;
+    private const int AttentionRowGap = 6;
 
     private static readonly Rectangle MenuBoxSource = new(0, 256, 60, 60);
     private static readonly Color TextColor = new(86, 22, 12);
     private static readonly Color SubtleTextColor = new(120, 78, 48);
     private static readonly Color ButtonFill = new(255, 235, 177);
     private static readonly Color ButtonHoverFill = new(255, 216, 126);
+    private static readonly Color RecoveryFill = new(255, 224, 168);
+    private static readonly Color RecoveryHoverFill = new(255, 204, 120);
 
     private readonly IModHelper helper;
+    private readonly StationManager stations;
     private readonly PlacementManager placement;
     private readonly ModConfig config;
+
     private bool controllerNavigationActive;
+    private int selectedIndex;
+    private int attentionScroll;
 
     public NetworkManagementMenu(
         IModHelper helper,
+        StationManager stations,
         PlacementManager placement,
         ModConfig config)
         : base(
@@ -37,6 +48,7 @@ public sealed class NetworkManagementMenu : IClickableMenu
             showUpperRightCloseButton: true)
     {
         this.helper = helper;
+        this.stations = stations;
         this.placement = placement;
         this.config = config;
     }
@@ -47,28 +59,73 @@ public sealed class NetworkManagementMenu : IClickableMenu
 
     private bool CanAfford => Game1.player.Money >= this.BuildCost;
 
+    private int AttentionTop => this.yPositionOnScreen + 202;
+
     private Rectangle BuildButton => new(
         this.xPositionOnScreen + 54,
-        this.yPositionOnScreen + this.height - 100,
+        this.yPositionOnScreen + this.height - 88,
         Math.Max(1, this.width - 108),
-        58
+        56
     );
 
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
         this.controllerNavigationActive = false;
-        base.receiveLeftClick(x, y, playSound);
 
         if (this.upperRightCloseButton?.containsPoint(x, y) == true)
+        {
+            base.receiveLeftClick(x, y, playSound);
             return;
+        }
+
+        IReadOnlyList<MinecartStation> attention = this.GetAttentionStations();
+        int visibleCount = Math.Min(MaxVisibleAttentionRows, Math.Max(0, attention.Count - this.attentionScroll));
+        for (int visible = 0; visible < visibleCount; visible++)
+        {
+            int index = this.attentionScroll + visible;
+            if (!this.GetAttentionRowBounds(visible).Contains(x, y))
+                continue;
+
+            this.selectedIndex = index;
+            this.StartRecovery(attention[index]);
+            return;
+        }
 
         if (this.BuildButton.Contains(x, y))
+        {
+            this.selectedIndex = attention.Count;
             this.OpenBuildNamingMenu();
+            return;
+        }
+
+        base.receiveLeftClick(x, y, playSound);
+    }
+
+    public override void receiveScrollWheelAction(int direction)
+    {
+        IReadOnlyList<MinecartStation> attention = this.GetAttentionStations();
+        int maxScroll = Math.Max(0, attention.Count - MaxVisibleAttentionRows);
+        if (maxScroll == 0)
+        {
+            base.receiveScrollWheelAction(direction);
+            return;
+        }
+
+        this.controllerNavigationActive = false;
+        int delta = direction > 0 ? -1 : 1;
+        int next = Math.Clamp(this.attentionScroll + delta, 0, maxScroll);
+        if (next != this.attentionScroll)
+        {
+            this.attentionScroll = next;
+            Game1.playSound("shiny4");
+        }
     }
 
     public override void receiveGamePadButton(Buttons button)
     {
         this.controllerNavigationActive = true;
+        IReadOnlyList<MinecartStation> attention = this.GetAttentionStations();
+        int selectableCount = attention.Count + 1;
 
         switch (button)
         {
@@ -76,8 +133,25 @@ public sealed class NetworkManagementMenu : IClickableMenu
                 Game1.exitActiveMenu();
                 return;
 
+            case Buttons.DPadUp:
+            case Buttons.LeftThumbstickUp:
+                this.selectedIndex = Math.Clamp(this.selectedIndex - 1, 0, selectableCount - 1);
+                this.EnsureSelectedVisible(attention.Count);
+                Game1.playSound("shiny4");
+                return;
+
+            case Buttons.DPadDown:
+            case Buttons.LeftThumbstickDown:
+                this.selectedIndex = Math.Clamp(this.selectedIndex + 1, 0, selectableCount - 1);
+                this.EnsureSelectedVisible(attention.Count);
+                Game1.playSound("shiny4");
+                return;
+
             case Buttons.A:
-                this.OpenBuildNamingMenu();
+                if (this.selectedIndex < attention.Count)
+                    this.StartRecovery(attention[this.selectedIndex]);
+                else
+                    this.OpenBuildNamingMenu();
                 return;
         }
 
@@ -86,6 +160,10 @@ public sealed class NetworkManagementMenu : IClickableMenu
 
     public override void draw(SpriteBatch b)
     {
+        IReadOnlyList<MinecartStation> attention = this.GetAttentionStations();
+        this.ClampAttentionScroll(attention.Count);
+        this.selectedIndex = Math.Clamp(this.selectedIndex, 0, attention.Count);
+
         Rectangle viewport = new(0, 0, Game1.uiViewport.Width, Game1.uiViewport.Height);
         b.Draw(Game1.staminaRect, viewport, Color.Black * (this.UseBasicStyle ? 0.45f : 0.38f));
 
@@ -109,7 +187,7 @@ public sealed class NetworkManagementMenu : IClickableMenu
             b,
             Game1.dialogueFont,
             title,
-            new Rectangle(this.xPositionOnScreen + 40, this.yPositionOnScreen + 24, this.width - 80, 48),
+            new Rectangle(this.xPositionOnScreen + 40, this.yPositionOnScreen + 22, this.width - 80, 48),
             this.UseBasicStyle ? Color.Wheat : TextColor
         );
 
@@ -122,7 +200,7 @@ public sealed class NetworkManagementMenu : IClickableMenu
             b,
             Game1.smallFont,
             description,
-            new Rectangle(this.xPositionOnScreen + 50, this.yPositionOnScreen + 92, this.width - 100, 40),
+            new Rectangle(this.xPositionOnScreen + 50, this.yPositionOnScreen + 82, this.width - 100, 38),
             this.UseBasicStyle ? Color.LightGray : SubtleTextColor
         );
 
@@ -134,9 +212,62 @@ public sealed class NetworkManagementMenu : IClickableMenu
             b,
             Game1.smallFont,
             balance,
-            new Rectangle(this.xPositionOnScreen + 50, this.yPositionOnScreen + 142, this.width - 100, 36),
+            new Rectangle(this.xPositionOnScreen + 50, this.yPositionOnScreen + 124, this.width - 100, 34),
             this.UseBasicStyle ? Color.LightGray : SubtleTextColor
         );
+
+        string attentionTitle = this.helper.Translation.Get("management.attention-title", new
+        {
+            count = attention.Count
+        }).ToString();
+        this.DrawCenteredText(
+            b,
+            Game1.smallFont,
+            attentionTitle,
+            new Rectangle(this.xPositionOnScreen + 50, this.yPositionOnScreen + 164, this.width - 100, 32),
+            attention.Count > 0
+                ? (this.UseBasicStyle ? Color.Wheat : new Color(150, 73, 35))
+                : (this.UseBasicStyle ? Color.Gray : SubtleTextColor)
+        );
+
+        if (attention.Count == 0)
+        {
+            this.DrawCenteredText(
+                b,
+                Game1.smallFont,
+                this.helper.Translation.Get("management.attention-none").ToString(),
+                new Rectangle(this.xPositionOnScreen + 60, this.AttentionTop + 40, this.width - 120, 42),
+                this.UseBasicStyle ? Color.Gray : SubtleTextColor
+            );
+        }
+        else
+        {
+            int visibleCount = Math.Min(MaxVisibleAttentionRows, attention.Count - this.attentionScroll);
+            for (int visible = 0; visible < visibleCount; visible++)
+            {
+                int index = this.attentionScroll + visible;
+                bool selected = this.controllerNavigationActive && this.selectedIndex == index;
+                this.DrawRecoveryRow(b, this.GetAttentionRowBounds(visible), attention[index], selected);
+            }
+
+            if (attention.Count > MaxVisibleAttentionRows)
+            {
+                string range = this.helper.Translation.Get("management.attention-range", new
+                {
+                    first = this.attentionScroll + 1,
+                    last = Math.Min(attention.Count, this.attentionScroll + MaxVisibleAttentionRows),
+                    count = attention.Count
+                }).ToString();
+
+                this.DrawCenteredText(
+                    b,
+                    Game1.smallFont,
+                    range,
+                    new Rectangle(this.xPositionOnScreen + 60, this.yPositionOnScreen + this.height - 130, this.width - 120, 28),
+                    this.UseBasicStyle ? Color.Gray : SubtleTextColor
+                );
+            }
+        }
 
         if (!this.CanAfford)
         {
@@ -144,18 +275,54 @@ public sealed class NetworkManagementMenu : IClickableMenu
             {
                 cost = FormatMoney(this.BuildCost)
             }).ToString();
+
             this.DrawCenteredText(
                 b,
                 Game1.smallFont,
                 this.FitText(Game1.smallFont, insufficient, this.width - 120),
-                new Rectangle(this.xPositionOnScreen + 50, this.yPositionOnScreen + 184, this.width - 100, 34),
+                new Rectangle(this.xPositionOnScreen + 50, this.yPositionOnScreen + this.height - 122, this.width - 100, 28),
                 this.UseBasicStyle ? Color.Salmon : new Color(158, 56, 40)
             );
         }
 
-        this.DrawBuildButton(b);
+        bool buildSelected = this.controllerNavigationActive && this.selectedIndex == attention.Count;
+        this.DrawBuildButton(b, buildSelected);
         this.upperRightCloseButton?.draw(b);
         this.drawMouse(b);
+    }
+
+    private IReadOnlyList<MinecartStation> GetAttentionStations()
+    {
+        return this.stations.Stations
+            .Where(station => station.RequiresRelocation)
+            .OrderBy(station => station.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(station => station.LocationName, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
+    private Rectangle GetAttentionRowBounds(int visibleIndex)
+    {
+        return new Rectangle(
+            this.xPositionOnScreen + 52,
+            this.AttentionTop + visibleIndex * (AttentionRowHeight + AttentionRowGap),
+            Math.Max(1, this.width - 104),
+            AttentionRowHeight
+        );
+    }
+
+    private void StartRecovery(MinecartStation station)
+    {
+        Game1.playSound("smallSelect");
+        Game1.exitActiveMenu();
+
+        if (this.placement.BeginRecovery(station))
+            return;
+
+        Game1.playSound("cancel");
+        Game1.showRedMessage(
+            this.helper.Translation.Get("management.recovery-could-not-start").ToString()
+        );
+        this.Reopen();
     }
 
     private void OpenBuildNamingMenu()
@@ -202,16 +369,80 @@ public sealed class NetworkManagementMenu : IClickableMenu
     {
         Game1.activeClickableMenu = new NetworkManagementMenu(
             this.helper,
+            this.stations,
             this.placement,
             this.config
         );
     }
 
-    private void DrawBuildButton(SpriteBatch b)
+    private void EnsureSelectedVisible(int attentionCount)
+    {
+        if (this.selectedIndex >= attentionCount)
+            return;
+
+        if (this.selectedIndex < this.attentionScroll)
+            this.attentionScroll = this.selectedIndex;
+        else if (this.selectedIndex >= this.attentionScroll + MaxVisibleAttentionRows)
+            this.attentionScroll = this.selectedIndex - MaxVisibleAttentionRows + 1;
+
+        this.ClampAttentionScroll(attentionCount);
+    }
+
+    private void ClampAttentionScroll(int attentionCount)
+    {
+        this.attentionScroll = Math.Clamp(
+            this.attentionScroll,
+            0,
+            Math.Max(0, attentionCount - MaxVisibleAttentionRows)
+        );
+    }
+
+    private void DrawRecoveryRow(SpriteBatch b, Rectangle bounds, MinecartStation station, bool selected)
+    {
+        bool hovered = bounds.Contains(Game1.getMouseX(), Game1.getMouseY());
+        bool highlighted = hovered || selected;
+
+        string key = station.PlacementStatus == MinecartStation.PlacementLocationMissing
+            ? "management.attention-missing"
+            : "management.attention-relocate";
+        string text = this.helper.Translation.Get(key, new
+        {
+            name = station.Name,
+            location = station.LocationName
+        }).ToString();
+        text = this.FitText(Game1.smallFont, text, bounds.Width - 28);
+
+        if (this.UseBasicStyle)
+        {
+            this.Fill(
+                b,
+                bounds,
+                highlighted ? new Color(104, 73, 48) : new Color(69, 53, 43)
+            );
+            this.Outline(
+                b,
+                bounds,
+                highlighted ? new Color(190, 132, 72) : new Color(130, 92, 60),
+                highlighted ? 3 : 2
+            );
+            this.DrawCenteredText(b, Game1.smallFont, text, bounds, Color.White);
+            return;
+        }
+
+        this.DrawVanillaBox(
+            b,
+            bounds,
+            highlighted ? RecoveryHoverFill : RecoveryFill,
+            drawShadow: highlighted
+        );
+        this.DrawCenteredText(b, Game1.smallFont, text, bounds, TextColor);
+    }
+
+    private void DrawBuildButton(SpriteBatch b, bool selected)
     {
         Rectangle bounds = this.BuildButton;
         bool hovered = bounds.Contains(Game1.getMouseX(), Game1.getMouseY());
-        bool highlighted = this.CanAfford && (hovered || this.controllerNavigationActive);
+        bool highlighted = this.CanAfford && (hovered || selected);
 
         string text = this.helper.Translation.Get("management.build", new
         {

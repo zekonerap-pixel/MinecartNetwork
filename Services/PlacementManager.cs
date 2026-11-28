@@ -16,9 +16,11 @@ public sealed class PlacementManager
     private readonly ModConfig config;
 
     private string? movingStationId;
+    private bool recoveringStation;
 
     public bool IsPlacing { get; private set; }
     public bool IsMoving => this.movingStationId is not null;
+    public bool IsRecovery => this.IsMoving && this.recoveringStation;
     public string PendingName { get; private set; } = "";
     public string PendingCategory { get; private set; } = "";
     public bool PendingUsesAutomaticCategory { get; private set; }
@@ -55,6 +57,7 @@ public sealed class PlacementManager
         }
 
         this.movingStationId = null;
+        this.recoveringStation = false;
         this.PendingBuildCost = normalizedBuildCost;
         this.PendingName = string.IsNullOrWhiteSpace(name) ? "Minecart" : name.Trim();
         this.PendingUsesAutomaticCategory = string.IsNullOrWhiteSpace(category) && this.config.AutoCategorizeNewStations;
@@ -80,6 +83,20 @@ public sealed class PlacementManager
     }
 
     public bool BeginMove(MinecartStation station)
+        => this.BeginMoveInternal(station, recovery: false);
+
+    public bool BeginRecovery(MinecartStation station)
+    {
+        if (!station.RequiresRelocation)
+        {
+            this.monitor.Log($"Station '{station.Name}' doesn't require recovery.", LogLevel.Warn);
+            return false;
+        }
+
+        return this.BeginMoveInternal(station, recovery: true);
+    }
+
+    private bool BeginMoveInternal(MinecartStation station, bool recovery)
     {
         if (!station.HasPhysicalMinecart)
         {
@@ -91,11 +108,13 @@ public sealed class PlacementManager
             return false;
 
         this.movingStationId = station.Id;
+        this.recoveringStation = recovery;
         this.PendingBuildCost = 0;
         this.PendingName = station.Name;
         this.PendingUsesAutomaticCategory = station.UseAutomaticCategory;
         this.PendingCategory = this.PendingUsesAutomaticCategory
-            ? this.regions.GetCategoryForLocation(station.LocationName)
+            ? this.regions.GetCategoryForLocation(
+                recovery ? Game1.currentLocation.NameOrUniqueName : station.LocationName)
             : station.Category;
         this.HasTracks = station.HasTracks;
         this.HasWallHole = station.HasWallHole;
@@ -108,7 +127,9 @@ public sealed class PlacementManager
         this.IsPlacing = true;
 
         this.monitor.Log(
-            $"Moving station '{station.Name}'. Its direction and track length can be changed before confirming; cancelling keeps the original station unchanged.",
+            recovery
+                ? $"Recovering station '{station.Name}' for free. The old map position stays disabled until a valid new position is confirmed."
+                : $"Moving station '{station.Name}'. Its direction and track length can be changed before confirming; cancelling keeps the original station unchanged.",
             LogLevel.Info
         );
         return true;
@@ -122,6 +143,7 @@ public sealed class PlacementManager
         bool wasMoving = this.IsMoving;
         this.IsPlacing = false;
         this.movingStationId = null;
+        this.recoveringStation = false;
         this.PendingBuildCost = 0;
 
         if (!silent)
@@ -200,18 +222,31 @@ public sealed class PlacementManager
         if (this.IsMoving)
         {
             string movingId = this.movingStationId!;
-            bool moved = this.stations.MovePlaced(
-                movingId,
-                Game1.currentLocation.NameOrUniqueName,
-                tile.X,
-                tile.Y,
-                warpTile.X,
-                warpTile.Y,
-                this.HasTracks,
-                this.HasWallHole,
-                this.StationDirection,
-                this.TrackLength
-            );
+            bool moved = this.recoveringStation
+                ? this.stations.RecoverPlaced(
+                    movingId,
+                    Game1.currentLocation.NameOrUniqueName,
+                    tile.X,
+                    tile.Y,
+                    warpTile.X,
+                    warpTile.Y,
+                    this.HasTracks,
+                    this.HasWallHole,
+                    this.StationDirection,
+                    this.TrackLength
+                )
+                : this.stations.MovePlaced(
+                    movingId,
+                    Game1.currentLocation.NameOrUniqueName,
+                    tile.X,
+                    tile.Y,
+                    warpTile.X,
+                    warpTile.Y,
+                    this.HasTracks,
+                    this.HasWallHole,
+                    this.StationDirection,
+                    this.TrackLength
+                );
 
             if (!moved)
             {
@@ -224,13 +259,15 @@ public sealed class PlacementManager
             string effectiveCategory = this.PendingUsesAutomaticCategory
                 ? this.regions.GetCategoryForLocation(Game1.currentLocation.NameOrUniqueName)
                 : this.PendingCategory;
+            bool wasRecovery = this.recoveringStation;
             Game1.playSound("coin");
             this.monitor.Log(
-                $"Moved station '{this.PendingName}' to {Game1.currentLocation.NameOrUniqueName} {tile.X},{tile.Y}; arrival {warpTile.X},{warpTile.Y}; direction {this.StationDirection}; tracks {this.TrackLength}; category {effectiveCategory}.",
+                $"{(wasRecovery ? "Recovered" : "Moved")} station '{this.PendingName}' to {Game1.currentLocation.NameOrUniqueName} {tile.X},{tile.Y}; arrival {warpTile.X},{warpTile.Y}; direction {this.StationDirection}; tracks {this.TrackLength}; category {effectiveCategory}; cost 0g.",
                 LogLevel.Info
             );
             this.IsPlacing = false;
             this.movingStationId = null;
+            this.recoveringStation = false;
             this.PendingBuildCost = 0;
             return;
         }
@@ -345,7 +382,8 @@ public sealed class PlacementManager
         HashSet<Point> candidateBody = constructionTiles.ToHashSet();
         foreach (MinecartStation station in this.stations.Stations)
         {
-            if (!station.HasPhysicalMinecart
+            if (!station.IsOperational
+                || !station.HasPhysicalMinecart
                 || station.Id.Equals(this.movingStationId, StringComparison.OrdinalIgnoreCase)
                 || !station.LocationName.Equals(location.NameOrUniqueName, StringComparison.OrdinalIgnoreCase))
                 continue;

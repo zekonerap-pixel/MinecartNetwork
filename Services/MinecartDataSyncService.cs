@@ -61,7 +61,7 @@ public sealed class MinecartDataSyncService
             this.RemoveManagedDestinations(destinations);
 
             List<MinecartStation> enabledStations = stations
-                .Where(station => station.IsEnabled)
+                .Where(station => station.IsOperational)
                 .ToList();
 
             if (enabledStations.Count == 0)

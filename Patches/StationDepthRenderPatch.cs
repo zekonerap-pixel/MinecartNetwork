@@ -141,7 +141,7 @@ internal static class StationDepthRenderPatch
 
     private static bool IsVisibleStation(MinecartStation station, string locationName)
     {
-        return station.IsEnabled
+        return station.IsOperational
             && station.HasPhysicalMinecart
             && station.LocationName.Equals(locationName, StringComparison.OrdinalIgnoreCase);
     }

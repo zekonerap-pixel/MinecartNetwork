@@ -45,7 +45,7 @@ public sealed class MinecartRenderer
 
         foreach (MinecartStation station in this.stations.Stations)
         {
-            if (!station.IsEnabled
+            if (!station.IsOperational
                 || !station.HasPhysicalMinecart
                 || !station.LocationName.Equals(locationName, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -85,8 +85,8 @@ public sealed class MinecartRenderer
             ? this.helper.Translation.Get("placement.valid")
             : this.helper.Translation.Get("placement.invalid", new { reason });
 
-        string titleKey = this.placement.IsMoving ? "placement.move-title" : "placement.title";
-        string controlsKey = this.placement.IsMoving ? "placement.move-controls" : "placement.controls";
+        string titleKey = this.placement.IsRecovery ? "placement.recover-title" : this.placement.IsMoving ? "placement.move-title" : "placement.title";
+        string controlsKey = this.placement.IsRecovery ? "placement.recover-controls" : this.placement.IsMoving ? "placement.move-controls" : "placement.controls";
 
         string text = string.Join(
             Environment.NewLine,

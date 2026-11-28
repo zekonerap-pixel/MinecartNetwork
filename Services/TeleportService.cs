@@ -25,9 +25,11 @@ public sealed class TeleportService
             return false;
         }
 
-        if (!station.IsEnabled)
+        if (!station.IsOperational)
         {
-            error = $"Station '{station.Name}' is disabled.";
+            error = station.RequiresRelocation
+                ? $"Station '{station.Name}' must be repositioned before it can be used."
+                : $"Station '{station.Name}' is disabled.";
             return false;
         }
 

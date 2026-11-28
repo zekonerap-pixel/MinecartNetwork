@@ -69,6 +69,7 @@ public sealed class ModEntry : Mod
         this.ManagementMenuController = new ManagementMenuController(
             helper,
             this.VanillaMinecartService,
+            this.StationManager,
             this.PlacementManager,
             this.Config
         );
@@ -93,8 +94,10 @@ public sealed class ModEntry : Mod
 
         helper.Events.GameLoop.GameLaunched += this.OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded += this.OnSaveLoaded;
+        helper.Events.GameLoop.DayStarted += this.OnDayStarted;
         helper.Events.GameLoop.Saving += this.OnSaving;
         helper.Events.GameLoop.ReturnedToTitle += this.OnReturnedToTitle;
+        helper.Events.Player.Warped += this.OnWarped;
         helper.Events.GameLoop.UpdateTicked += this.InteractionManager.OnUpdateTicked;
 
         helper.Events.Input.ButtonPressed += this.PlacementManager.OnButtonPressed;
@@ -309,6 +312,35 @@ public sealed class ModEntry : Mod
     private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
     {
         this.StationManager.Load();
+        this.StationManager.RevalidatePlacements();
+
+        int attentionCount = this.StationManager.Stations.Count(station => station.RequiresRelocation);
+        if (attentionCount > 0)
+            this.NotifyRecoveryNeeded(attentionCount);
+    }
+
+    private void OnDayStarted(object? sender, DayStartedEventArgs e)
+    {
+        IReadOnlyList<Models.MinecartStation> newlyInvalid = this.StationManager.RevalidatePlacements();
+        if (newlyInvalid.Count > 0)
+            this.NotifyRecoveryNeeded(newlyInvalid.Count);
+    }
+
+    private void OnWarped(object? sender, WarpedEventArgs e)
+    {
+        if (!Context.IsMainPlayer)
+            return;
+
+        IReadOnlyList<Models.MinecartStation> newlyInvalid = this.StationManager.RevalidatePlacements();
+        if (newlyInvalid.Count > 0)
+            this.NotifyRecoveryNeeded(newlyInvalid.Count);
+    }
+
+    private void NotifyRecoveryNeeded(int count)
+    {
+        Game1.showRedMessage(
+            this.Helper.Translation.Get("management.recovery-notice", new { count }).ToString()
+        );
     }
 
     private void OnSaving(object? sender, SavingEventArgs e)

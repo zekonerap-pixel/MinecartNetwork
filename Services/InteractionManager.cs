@@ -97,7 +97,7 @@ public sealed class InteractionManager
 
         foreach (MinecartStation station in this.stations.Stations)
         {
-            if (!station.IsEnabled
+            if (!station.IsOperational
                 || !station.HasPhysicalMinecart
                 || !station.LocationName.Equals(locationName, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -158,7 +158,7 @@ public sealed class InteractionManager
         );
 
         return this.stations.Stations.FirstOrDefault(station =>
-            station.IsEnabled
+            station.IsOperational
             && station.HasPhysicalMinecart
             && station.LocationName.Equals(locationName, StringComparison.OrdinalIgnoreCase)
             && this.GetInteractionHitbox(station).Intersects(targetTile));

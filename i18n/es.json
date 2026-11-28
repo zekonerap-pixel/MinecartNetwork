@@ -6,7 +6,7 @@
   "menu.scroll": "Rueda o barra para desplazarse",
   "menu.edit-station": "Editar esta estación",
   "management.title": "Gestión de la red de vagonetas",
-  "management.description": "Construye una nueva estación en tu ubicación actual. Para viajar tendrás que seguir interactuando con una vagoneta.",
+  "management.description": "Construye estaciones nuevas y recupera las que hayan quedado afectadas por cambios del mapa o de la ubicación. Para viajar debes seguir interactuando con una vagoneta.",
   "management.build": "Construir nueva estación — {{cost}}g",
   "management.balance": "Fondos disponibles: {{money}}g",
   "management.locked": "Primero debes reparar la red de vagonetas del valle.",
@@ -89,5 +89,14 @@
   "placement.options": "Vías: {{tracks}}  ·  Entrada de mina: {{hole}}",
   "placement.geometry": "Dirección: {{direction}}  ·  Tramos entre túnel y vagoneta: {{length}}",
   "placement.valid": "Posición válida · solo la casilla verde de llegada debe quedar libre",
-  "placement.invalid": "Posición no válida: {{reason}}"
+  "placement.invalid": "Posición no válida: {{reason}}",
+  "management.attention-title": "Estaciones que requieren atención: {{count}}",
+  "management.attention-none": "Todas las estaciones personalizadas son estructuralmente válidas.",
+  "management.attention-range": "Mostrando {{first}}–{{last}} de {{count}} · usa la rueda para desplazarte",
+  "management.attention-relocate": "{{name}} — el mapa ha cambiado · recolocar gratis",
+  "management.attention-missing": "{{name}} — {{location}} no está disponible · recolocar gratis",
+  "management.recovery-could-not-start": "No se puede recolocar esta estación en este momento.",
+  "management.recovery-notice": "{{count}} estación(es) de la Red de vagonetas requieren atención. Abre el menú de gestión para recolocarlas gratis.",
+  "placement.recover-title": "Recuperando: {{name}}  ·  {{category}}",
+  "placement.recover-controls": "Clic izq./A: recuperar aquí  |  R/X: rotar  |  Q/E o LB/RB: longitud  |  T: vías  |  H: entrada  |  Clic der./Esc/B: cancelar"
 }
