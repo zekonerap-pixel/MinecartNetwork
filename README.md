@@ -2,7 +2,7 @@
 
 Early development version of a Stardew Valley SMAPI mod which lets players create named minecart stations and use them together with the game's minecart destinations in an expandable travel network.
 
-## Current milestone: 0.1.0-alpha.22
+## Current milestone: 0.1.0-alpha.23
 
 Implemented foundation:
 
@@ -53,6 +53,7 @@ Implemented foundation:
 - third-party networks with available priced destinations fall back to their original menu so ticket/payment mechanics aren't bypassed;
 - custom physical stations can be renamed, recategorized, moved, or deleted from an in-game editor;
 - station names and manual categories use a wider custom naming dialog with a 40-character limit instead of being cut off by Stardew's narrow vanilla textbox width;
+- management-menu status and description text now wrap cleanly inside the panel instead of overflowing or being truncated;
 - moving a station keeps the original position until the new position is confirmed;
 - deleting a station requires a second confirmation click;
 - new custom stations use automatic region classification when no category is supplied;
@@ -129,7 +130,7 @@ The procedural fallback already follows the desired visual composition: compact 
 
 ## Next milestone
 
-- validate the alpha.22 extended station naming and accordion navigation in-game;
+- validate the alpha.23 management-menu text layout in-game;
 - define and integrate final directional pixel-art frames for cart, track section, and mine entrance;
 - add travel animation, sounds, and effects;
 - expand compatibility rules for unusual third-party network metadata/payment systems;
