@@ -2,7 +2,7 @@
 
 Early development version of a Stardew Valley SMAPI mod which lets players create named minecart stations and use them together with the game's minecart destinations in an expandable travel network.
 
-## Current milestone: 0.1.0-alpha.19
+## Current milestone: 0.1.0-alpha.20
 
 Implemented foundation:
 
@@ -10,6 +10,8 @@ Implemented foundation:
 - in-game management menu opened with a configurable key (`N` by default);
 - new stations cost 25,000g by default, configurable through GMCM, and gold is charged only after successful placement;
 - persistent station recovery states protect paid stations from map upgrades, farmhouse/building changes, and removed mod locations;
+- farmhouse/cabin stations additionally remember the exact house-upgrade level, so Robin's layout replacements are detected even when the old coordinates remain technically passable;
+- legacy farmhouse stations without an upgrade-level baseline fail safe inside already-upgraded houses and are offered for free relocation instead of being silently kept as active destinations;
 - structural map signatures detect changed passability/building footprints without reacting to purely cosmetic tile art changes;
 - invalid stations are temporarily removed from rendering, collisions, and travel destinations instead of being deleted;
 - affected stations can be repositioned for free from the management menu while retaining their name, category, visual style, orientation, and track settings;
@@ -124,7 +126,7 @@ The procedural fallback already follows the desired visual composition: compact 
 
 ## Next milestone
 
-- validate the alpha.19 construction, recovery, and one-tile station flow in-game;
+- validate the alpha.20 farmhouse-upgrade recovery flow in-game;
 - define and integrate final directional pixel-art frames for cart, track section, and mine entrance;
 - add travel animation, sounds, and effects;
 - expand compatibility rules for unusual third-party network metadata/payment systems;

@@ -2,6 +2,7 @@ using Microsoft.Xna.Framework;
 using MinecartNetwork.Models;
 using StardewModdingAPI;
 using StardewValley;
+using StardewValley.Locations;
 
 namespace MinecartNetwork.Services;
 
@@ -157,6 +158,7 @@ public sealed class StationManager
                 )
             );
             station.PlacementStructuralSignature = this.CaptureStructuralSignature(location, station);
+            station.PlacementFarmhouseUpgradeLevel = GetFarmhouseUpgradeLevel(location);
         }
 
         this.Data.Stations.Add(station);
@@ -270,6 +272,7 @@ public sealed class StationManager
         );
         station.PlacementStatus = MinecartStation.PlacementActive;
         station.PlacementStructuralSignature = this.CaptureStructuralSignature(destination, station);
+        station.PlacementFarmhouseUpgradeLevel = GetFarmhouseUpgradeLevel(destination);
         this.Save();
         return true;
     }
@@ -331,6 +334,7 @@ public sealed class StationManager
         );
         station.PlacementStatus = MinecartStation.PlacementActive;
         station.PlacementStructuralSignature = this.CaptureStructuralSignature(destination, station);
+        station.PlacementFarmhouseUpgradeLevel = GetFarmhouseUpgradeLevel(destination);
         this.Save();
         return true;
     }
@@ -352,6 +356,18 @@ public sealed class StationManager
 
             string? currentSignature;
             string nextStatus = this.GetPlacementStatus(station, out currentSignature);
+
+            GameLocation? currentLocation = Game1.getLocationFromName(station.LocationName);
+            if (nextStatus == MinecartStation.PlacementActive
+                && currentLocation is FarmHouse currentFarmHouse
+                && !station.PlacementFarmhouseUpgradeLevel.HasValue)
+            {
+                // Legacy stations created before alpha.20 have no farmhouse layout baseline.
+                // Level 0 is safe to adopt. Upgraded houses are deliberately *not* adopted
+                // automatically because the station may have been swallowed by the upgrade.
+                station.PlacementFarmhouseUpgradeLevel = currentFarmHouse.upgradeLevel;
+                changed = true;
+            }
 
             if (string.IsNullOrWhiteSpace(station.PlacementStructuralSignature)
                 && !string.IsNullOrWhiteSpace(currentSignature)
@@ -395,6 +411,24 @@ public sealed class StationManager
 
         try
         {
+            if (location is FarmHouse farmHouse)
+            {
+                int currentUpgradeLevel = farmHouse.upgradeLevel;
+
+                if (station.PlacementFarmhouseUpgradeLevel.HasValue)
+                {
+                    if (station.PlacementFarmhouseUpgradeLevel.Value != currentUpgradeLevel)
+                        return MinecartStation.PlacementNeedsRelocation;
+                }
+                else if (currentUpgradeLevel > 0)
+                {
+                    // We can't prove which farmhouse layout a legacy station belonged to.
+                    // If the house is already upgraded, fail safe and let the player
+                    // reposition the station for free instead of silently losing access.
+                    return MinecartStation.PlacementNeedsRelocation;
+                }
+            }
+
             if (!this.IsStructurallyValid(location, station))
                 return MinecartStation.PlacementNeedsRelocation;
 
@@ -458,6 +492,9 @@ public sealed class StationManager
                 new xTile.Dimensions.Location(arrivalTile.X, arrivalTile.Y),
                 Game1.viewport);
     }
+
+    private static int? GetFarmhouseUpgradeLevel(GameLocation location)
+        => location is FarmHouse farmHouse ? farmHouse.upgradeLevel : null;
 
     private string CaptureStructuralSignature(GameLocation location, MinecartStation station)
     {

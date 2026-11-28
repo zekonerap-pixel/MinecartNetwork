@@ -41,6 +41,12 @@ public sealed class MinecartStation
     // invalidate a station.
     public string? PlacementStructuralSignature { get; set; }
 
+    // Farmhouse/cabin maps are replaced when the house is upgraded even when the
+    // old coordinates still look passable to collision checks. Store the exact
+    // upgrade level used when this station was placed so those layout replacements
+    // can be detected reliably.
+    public int? PlacementFarmhouseUpgradeLevel { get; set; }
+
     // Visual mode:
     // Default   -> use the three global GMCM styles.
     // Automatic -> choose a complete visual set from the station's region.
