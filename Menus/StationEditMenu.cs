@@ -343,7 +343,7 @@ public sealed class StationEditMenu : IClickableMenu
     private void OpenRenameMenu()
     {
         Game1.playSound("smallSelect");
-        Game1.activeClickableMenu = new NamingMenu(
+        Game1.activeClickableMenu = new StationNamingMenu(
             name =>
             {
                 if (!string.IsNullOrWhiteSpace(name))
@@ -359,7 +359,7 @@ public sealed class StationEditMenu : IClickableMenu
     private void OpenCategoryMenu()
     {
         Game1.playSound("smallSelect");
-        Game1.activeClickableMenu = new NamingMenu(
+        Game1.activeClickableMenu = new StationNamingMenu(
             category =>
             {
                 if (!string.IsNullOrWhiteSpace(category))

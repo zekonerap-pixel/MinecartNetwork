@@ -339,7 +339,7 @@ public sealed class NetworkManagementMenu : IClickableMenu
 
         int cost = this.BuildCost;
         Game1.playSound("smallSelect");
-        Game1.activeClickableMenu = new NamingMenu(
+        Game1.activeClickableMenu = new StationNamingMenu(
             name =>
             {
                 if (string.IsNullOrWhiteSpace(name))
