@@ -191,17 +191,14 @@ public sealed class NetworkManagementMenu : IClickableMenu
             this.UseBasicStyle ? Color.Wheat : TextColor
         );
 
-        string description = this.WrapText(
-            Game1.smallFont,
-            this.helper.Translation.Get("management.description").ToString(),
-            this.width - 120
-        );
-        this.DrawCenteredMultilineText(
+        this.DrawCenteredWrappedText(
             b,
             Game1.smallFont,
-            description,
-            new Rectangle(this.xPositionOnScreen + 50, this.yPositionOnScreen + 78, this.width - 100, 56),
-            this.UseBasicStyle ? Color.LightGray : SubtleTextColor
+            this.helper.Translation.Get("management.description").ToString(),
+            new Rectangle(this.xPositionOnScreen + 50, this.yPositionOnScreen + 78, this.width - 100, 58),
+            this.UseBasicStyle ? Color.LightGray : SubtleTextColor,
+            maxLines: 2,
+            minScale: 0.62f
         );
 
         string balance = this.helper.Translation.Get("management.balance", new
@@ -232,17 +229,14 @@ public sealed class NetworkManagementMenu : IClickableMenu
 
         if (attention.Count == 0)
         {
-            string noAttentionText = this.WrapText(
-                Game1.smallFont,
-                this.helper.Translation.Get("management.attention-none").ToString(),
-                this.width - 140
-            );
-            this.DrawCenteredMultilineText(
+            this.DrawCenteredWrappedText(
                 b,
                 Game1.smallFont,
-                noAttentionText,
+                this.helper.Translation.Get("management.attention-none").ToString(),
                 new Rectangle(this.xPositionOnScreen + 60, this.AttentionTop + 28, this.width - 120, 64),
-                this.UseBasicStyle ? Color.Gray : SubtleTextColor
+                this.UseBasicStyle ? Color.Gray : SubtleTextColor,
+                maxLines: 2,
+                minScale: 0.72f
             );
         }
         else
@@ -506,20 +500,39 @@ public sealed class NetworkManagementMenu : IClickableMenu
         b.DrawString(font, text, position, color);
     }
 
-    private void DrawCenteredMultilineText(
+    private void DrawCenteredWrappedText(
         SpriteBatch b,
         SpriteFont font,
         string text,
         Rectangle bounds,
-        Color color)
+        Color color,
+        int maxLines,
+        float minScale)
     {
-        string[] lines = text.Split('\n');
-        float totalHeight = lines.Length * font.LineSpacing;
-        float y = bounds.Y + (bounds.Height - totalHeight) / 2f;
+        float scale = 1f;
+        List<string> lines = this.WrapText(font, text, bounds.Width, scale);
+
+        while (lines.Count > maxLines && scale > minScale)
+        {
+            scale = Math.Max(minScale, scale - 0.04f);
+            lines = this.WrapText(font, text, bounds.Width, scale);
+        }
+
+        // If a translation is exceptionally long, keep shrinking enough to preserve
+        // the line limit instead of letting text escape into adjacent UI regions.
+        while (lines.Count > maxLines && scale > 0.45f)
+        {
+            scale = Math.Max(0.45f, scale - 0.03f);
+            lines = this.WrapText(font, text, bounds.Width, scale);
+        }
+
+        float lineHeight = font.LineSpacing * scale;
+        float totalHeight = lines.Count * lineHeight;
+        float y = bounds.Y + Math.Max(0f, (bounds.Height - totalHeight) / 2f);
 
         foreach (string line in lines)
         {
-            Vector2 size = font.MeasureString(line);
+            Vector2 size = font.MeasureString(line) * scale;
             Vector2 position = new(
                 bounds.X + (bounds.Width - size.X) / 2f,
                 y
@@ -531,12 +544,27 @@ public sealed class NetworkManagementMenu : IClickableMenu
                     font,
                     line,
                     position + new Vector2(2f, 2f),
-                    Color.Black * 0.20f
+                    Color.Black * 0.20f,
+                    0f,
+                    Vector2.Zero,
+                    scale,
+                    SpriteEffects.None,
+                    0f
                 );
             }
 
-            b.DrawString(font, line, position, color);
-            y += font.LineSpacing;
+            b.DrawString(
+                font,
+                line,
+                position,
+                color,
+                0f,
+                Vector2.Zero,
+                scale,
+                SpriteEffects.None,
+                0f
+            );
+            y += lineHeight;
         }
     }
 
@@ -582,22 +610,28 @@ public sealed class NetworkManagementMenu : IClickableMenu
         return candidate.Length == 0 ? suffix : candidate.TrimEnd() + suffix;
     }
 
-    private string WrapText(SpriteFont font, string text, float maxWidth)
+    private List<string> WrapText(SpriteFont font, string text, float maxWidth, float scale = 1f)
     {
+        var lines = new List<string>();
         if (maxWidth <= 0 || string.IsNullOrWhiteSpace(text))
-            return text;
+        {
+            lines.Add(text);
+            return lines;
+        }
 
         string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0)
-            return text;
+        {
+            lines.Add(text);
+            return lines;
+        }
 
-        var lines = new List<string>();
         string current = words[0];
 
         for (int i = 1; i < words.Length; i++)
         {
             string candidate = current + " " + words[i];
-            if (font.MeasureString(candidate).X <= maxWidth)
+            if (font.MeasureString(candidate).X * scale <= maxWidth)
             {
                 current = candidate;
                 continue;
@@ -608,7 +642,7 @@ public sealed class NetworkManagementMenu : IClickableMenu
         }
 
         lines.Add(current);
-        return string.Join("\n", lines);
+        return lines;
     }
 
     private static string FormatMoney(int value)
