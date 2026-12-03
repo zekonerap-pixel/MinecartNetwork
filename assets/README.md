@@ -31,7 +31,7 @@ The current PNGs use pixels taken directly from the PolyCarts sprite sheet and a
 
 The renderer uses integer scaling for crisp pixel art:
 
-- minecart: 64 × 64 world pixels;
+- minecart: 64 × 64 frame for Miner/Rustic; 96 × 96 or 128 × 128 padded frame for compact styles;
 - tracks: 64 × 64 world pixels per segment;
 - entrance: 96 × 96 world pixels.
 
@@ -40,3 +40,5 @@ The minecart visually sits on the rails. Rails continue through the minecart til
 Missing files remain supported. Minecart Network falls back independently to procedural rendering, so missing artwork cannot break placement, interaction, travel, or saved stations.
 
 The renderer aligns rails directly to the map grid, anchors the visible artwork rather than transparent frame padding, and uses the same geometry for preview and placed stations. The cart is drawn only once per pass.
+
+Cart sizing is determined per style from visible atlas content, with an integer scale held constant across directions. Cart ground anchors sit above the tile bottom to meet the rail bed. The saved tile, construction corridor and collision remain unchanged.

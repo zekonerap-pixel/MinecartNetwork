@@ -2,7 +2,7 @@
 
 Early development version of a Stardew Valley SMAPI mod which lets players create named minecart stations and use them together with the game's minecart destinations in an expandable travel network.
 
-## Current milestone: 0.1.0-alpha.26
+## Current milestone: 0.1.0-alpha.27
 
 Implemented foundation:
 
@@ -22,7 +22,7 @@ Implemented foundation:
 - the mine/tunnel entrance occupies one logical tile but may visually overhang it;
 - configurable 0–8 track sections between the tunnel entrance and the minecart;
 - new stations default to the intended composition: mine entrance -> two rail sections -> one-tile minecart -> clear arrival tile;
-- rails align to the map tile grid; cart and entrance frames use 64px and 96px world dimensions with transparent-padding-aware anchors and shared placement/normal rendering;
+- rails align to the map tile grid; cart frames use style-aware integer scaling (2x for Miner/Rustic, 3x–4x for compact styles), rail-centered ground anchors, and shared placement/normal rendering; entrance frames remain 96px;
 - new procedural mine entrance uses a dark opening, timber frame, short internal rails, and a work lamp while final sprites are being developed;
 - station rotation and track length are stored per station and preserved when moving it;
 - the arrival tile is always placed immediately beyond the minecart, opposite the tunnel;
@@ -132,7 +132,7 @@ The procedural fallback already follows the desired visual composition: compact 
 
 ## Next milestone
 
-- validate the alpha.26 station rendering and destination search in-game;
+- validate the alpha.27 style-specific cart size and alignment in-game;
 - define and integrate final directional pixel-art frames for cart, track section, and mine entrance;
 - add travel animation, sounds, and effects;
 - expand compatibility rules for unusual third-party network metadata/payment systems;

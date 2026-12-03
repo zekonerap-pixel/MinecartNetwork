@@ -10,9 +10,11 @@ namespace MinecartNetwork.Rendering;
 
 public sealed class MinecartRenderer
 {
-    // 32px cart and 48px entrance frames are authored at twice the map's
-    // 16px source tile resolution. Keep integer scaling and a 64px world tile.
-    private const int MinecartPixelScale = 2;
+    // The compact cart atlases contain native-resolution artwork surrounded
+    // by padding; Miner and Rustic instead fill their high-resolution frames.
+    // Keep integer scales and use a consistent scale for all four directions.
+    private const int DetailedCartPixelScale = 2;
+    private const int CompactCartTargetExtent = 88;
     private const int EntrancePixelScale = 2;
 
     private readonly IModHelper helper;
@@ -285,7 +287,7 @@ public sealed class MinecartRenderer
         );
         Texture2D? minecart = this.visualAssets.GetMinecart(style);
         Rectangle source = this.visualAssets.GetMinecartSourceRect(direction);
-        Rectangle minecartBounds = this.GetMinecartSpriteBounds(logicalCart, minecart, source);
+        Rectangle minecartBounds = this.GetMinecartSpriteBounds(logicalCart, direction, style, minecart, source);
         Color tint = (invalid ? new Color(255, 105, 105) : Color.White) * alpha;
 
         if (minecart is not null)
@@ -467,18 +469,54 @@ public sealed class MinecartRenderer
         );
     }
 
-    private Rectangle GetMinecartSpriteBounds(Rectangle tile, Texture2D? texture, Rectangle source)
+    private Rectangle GetMinecartSpriteBounds(
+        Rectangle tile, int direction, string style, Texture2D? texture, Rectangle source)
     {
-        int scale = MinecartPixelScale;
+        int scale = this.GetCartPixelScale(style, texture);
         Rectangle ink = texture is null
             ? new Rectangle(0, 0, source.Width, source.Height)
             : this.visualAssets.GetOpaqueBounds(texture, source);
+
+        // Wheels sit on the rail bed, not at the bottom of the map tile.
+        // Horizontal tracks have a front rail near the lower quarter;
+        // vertical tracks run along the tile and need a slightly lower base.
+        bool vertical = StationGeometry.NormalizeDirection(direction) is 0 or 2;
+        int railBaseY = tile.Bottom - (vertical ? tile.Height / 8 : tile.Height / 4);
+
         return new Rectangle(
             tile.Center.X - (ink.Left + ink.Right) * scale / 2,
-            tile.Bottom - ink.Bottom * scale,
+            railBaseY - ink.Bottom * scale,
             source.Width * scale,
             source.Height * scale
         );
+    }
+
+    private int GetCartPixelScale(string style, Texture2D? texture)
+    {
+        if (texture is null)
+            return DetailedCartPixelScale;
+
+        string normalized = ModConfig.NormalizeStationVisualStyle(style);
+        if (normalized.Equals(ModConfig.StationVisualMiner, StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals(ModConfig.StationVisualRustic, StringComparison.OrdinalIgnoreCase))
+        {
+            // These detailed atlases already have larger visible drawings.
+            // Retain their size and correct only their ground anchor.
+            return DetailedCartPixelScale;
+        }
+
+        // Derive one integer scale from the largest opaque extent in all
+        // four directions. Padding must not make a compact cart look tiny,
+        // and rotating it must not change its pixel scale.
+        int maxExtent = 1;
+        for (int direction = 0; direction < 4; direction++)
+        {
+            Rectangle frame = this.visualAssets.GetMinecartSourceRect(direction);
+            Rectangle ink = this.visualAssets.GetOpaqueBounds(texture, frame);
+            maxExtent = Math.Max(maxExtent, Math.Max(ink.Width, ink.Height));
+        }
+
+        return Math.Clamp((int)Math.Round(CompactCartTargetExtent / (double)maxExtent), 3, 4);
     }
 
     private void DrawFallbackEntrance(SpriteBatch batch, Rectangle bounds, int direction, float alpha, bool invalid)
