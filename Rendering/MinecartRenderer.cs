@@ -565,6 +565,32 @@ public sealed class MinecartRenderer
             Rectangle lowerInk = this.visualAssets.GetOpaqueBounds(texture, lowerFrame);
             int lowerCenterX2 = lowerInk.Left + lowerInk.Right;
             cartAnchorX2 = Math.Clamp(lowerCenterX2, cartAnchorX2 - 4, cartAnchorX2 + 4);
+
+            // For vertical rails, the detailed carts have a shallower
+            // projected body than the Current sprite. Matching the bottom
+            // of their silhouettes alone places the body too far forward.
+            // Match the reference body's longitudinal center instead, while
+            // retaining the wheel alignment across the rail and the existing
+            // integer pixel scale. Side-facing carts keep their rail-base Y.
+            if (vertical)
+            {
+                string referenceStyle = ModConfig.StationVisualLegacyCurrent;
+                Texture2D? reference = this.visualAssets.GetMinecart(referenceStyle);
+                if (reference is not null)
+                {
+                    Rectangle referenceInk = this.visualAssets.GetOpaqueBounds(reference, source);
+                    int referenceScale = this.GetCartPixelScale(referenceStyle, reference);
+                    int referenceHeight = referenceInk.Height * referenceScale;
+                    int detailedHeight = ink.Height * scale;
+                    int longitudinalOffset = (detailedHeight - referenceHeight) / 2;
+
+                    // Keep the correction small so the cart remains on its
+                    // own rail tile. Snap to whole sprite pixels.
+                    int maxOffset = tile.Height / 4;
+                    longitudinalOffset = Math.Clamp(longitudinalOffset, -maxOffset, maxOffset);
+                    railBaseY += (int)Math.Round(longitudinalOffset / (double)scale) * scale;
+                }
+            }
         }
 
         return new Rectangle(
