@@ -20,6 +20,7 @@ public sealed class PlacementManager
 
     public bool IsPlacing { get; private set; }
     public bool IsMoving => this.movingStationId is not null;
+    internal MinecartStation? MovingStation => this.stations.Stations.FirstOrDefault(station => station.Id.Equals(this.movingStationId, StringComparison.OrdinalIgnoreCase));
     public bool IsRecovery => this.IsMoving && this.recoveringStation;
     public string PendingName { get; private set; } = "";
     public string PendingCategory { get; private set; } = "";

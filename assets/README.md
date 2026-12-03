@@ -38,3 +38,5 @@ The renderer uses integer scaling for crisp pixel art:
 The minecart visually sits on the rails. Rails continue through the minecart tile and disappear into the tunnel opening.
 
 Missing files remain supported. Minecart Network falls back independently to procedural rendering, so missing artwork cannot break placement, interaction, travel, or saved stations.
+
+The renderer aligns rails directly to the map grid, anchors the visible artwork rather than transparent frame padding, and uses the same geometry for preview and placed stations. The cart is drawn only once per pass.

@@ -10,10 +10,10 @@ namespace MinecartNetwork.Rendering;
 
 public sealed class MinecartRenderer
 {
-    private const int MinecartWorldSize = 128;
-    private const int EntranceWorldSize = 192;
-    private const int TrackGroundOffsetY = 8;
-    private const int TrackEntranceOverlap = 32;
+    // 32px cart and 48px entrance frames are authored at twice the map's
+    // 16px source tile resolution. Keep integer scaling and a 64px world tile.
+    private const int MinecartPixelScale = 2;
+    private const int EntrancePixelScale = 2;
 
     private readonly IModHelper helper;
     private readonly StationManager stations;
@@ -53,24 +53,7 @@ public sealed class MinecartRenderer
             this.DrawStationForStation(e.SpriteBatch, station, 1f, false);
         }
 
-        if (!this.placement.IsPlacing || Game1.activeClickableMenu is not null)
-            return;
-
-        Point tile = this.placement.GetPreviewTile();
-        bool valid = this.placement.CanPlaceAt(Game1.currentLocation, tile.X, tile.Y, out _);
-
-        this.DrawPlacementFootprint(e.SpriteBatch, tile.X, tile.Y, valid);
-        this.DrawStation(
-            e.SpriteBatch,
-            tile.X,
-            tile.Y,
-            this.placement.StationDirection,
-            this.placement.TrackLength,
-            this.placement.HasTracks,
-            this.placement.HasWallHole,
-            0.62f,
-            !valid
-        );
+        this.DrawPlacementPreview(e.SpriteBatch);
     }
 
     public void OnRenderedHud(object? sender, RenderedHudEventArgs e)
@@ -120,7 +103,8 @@ public sealed class MinecartRenderer
         SpriteBatch batch,
         MinecartStation station,
         float alpha,
-        bool invalid)
+        bool invalid,
+        bool includeCart = true)
     {
         if (!station.HasPhysicalMinecart)
             return;
@@ -136,7 +120,8 @@ public sealed class MinecartRenderer
             station.HasWallHole,
             alpha,
             invalid,
-            visuals
+            visuals,
+            includeCart
         );
     }
 
@@ -172,7 +157,7 @@ public sealed class MinecartRenderer
         bool valid = this.placement.CanPlaceAt(Game1.currentLocation, tile.X, tile.Y, out _);
 
         this.DrawPlacementFootprint(batch, tile.X, tile.Y, valid);
-        this.DrawStation(
+        this.DrawStationCore(
             batch,
             tile.X,
             tile.Y,
@@ -181,44 +166,9 @@ public sealed class MinecartRenderer
             this.placement.HasTracks,
             this.placement.HasWallHole,
             0.62f,
-            !valid
-        );
-
-        ResolvedStationVisualStyles visuals = this.styleResolver.Resolve(null);
-        this.DrawMinecartSprite(
-            batch,
-            tile.X,
-            tile.Y,
-            this.placement.StationDirection,
-            visuals.MinecartStyle,
-            0.62f,
             !valid,
-            0.999f
-        );
-    }
-
-    private void DrawStation(
-        SpriteBatch batch,
-        int tileX,
-        int tileY,
-        int direction,
-        int trackLength,
-        bool hasTracks,
-        bool hasWallHole,
-        float alpha,
-        bool invalid)
-    {
-        this.DrawStationCore(
-            batch,
-            tileX,
-            tileY,
-            direction,
-            trackLength,
-            hasTracks,
-            hasWallHole,
-            alpha,
-            invalid,
-            this.styleResolver.Resolve(null)
+            this.styleResolver.Resolve(this.placement.MovingStation),
+            includeCart: true
         );
     }
 
@@ -232,35 +182,12 @@ public sealed class MinecartRenderer
         bool hasWallHole,
         float alpha,
         bool invalid,
-        ResolvedStationVisualStyles visuals)
+        ResolvedStationVisualStyles visuals,
+        bool includeCart)
     {
         direction = StationGeometry.NormalizeDirection(direction);
         trackLength = Math.Clamp(trackLength, StationGeometry.MinTrackLength, StationGeometry.MaxTrackLength);
         Color tint = (invalid ? new Color(255, 105, 105) : Color.White) * alpha;
-
-        if (hasWallHole)
-        {
-            int effectiveLength = hasTracks ? trackLength : 0;
-            IReadOnlyList<Point> holeTiles = StationGeometry.GetHoleTiles(tileX, tileY, direction, effectiveLength);
-            Rectangle logicalHole = this.GetScreenBounds(holeTiles);
-            Rectangle entranceBounds = this.GetEntranceSpriteBounds(logicalHole, direction);
-            Texture2D? entrance = this.visualAssets.GetWallHole(visuals.EntranceStyle);
-
-            if (entrance is not null)
-            {
-                this.DrawTextureRegion(
-                    batch,
-                    entrance,
-                    this.visualAssets.GetEntranceSourceRect(direction),
-                    entranceBounds,
-                    tint
-                );
-            }
-            else
-            {
-                this.DrawFallbackEntrance(batch, entranceBounds, direction, alpha, invalid);
-            }
-        }
 
         if (hasTracks)
         {
@@ -302,16 +229,44 @@ public sealed class MinecartRenderer
             );
         }
 
-        this.DrawMinecartSprite(
-            batch,
-            tileX,
-            tileY,
-            direction,
-            visuals.MinecartStyle,
-            alpha,
-            invalid,
-            0f
-        );
+        if (hasWallHole)
+        {
+            int effectiveLength = hasTracks ? trackLength : 0;
+            IReadOnlyList<Point> holeTiles = StationGeometry.GetHoleTiles(tileX, tileY, direction, effectiveLength);
+            Rectangle logicalHole = this.GetScreenBounds(holeTiles);
+            Texture2D? entrance = this.visualAssets.GetWallHole(visuals.EntranceStyle);
+            Rectangle source = this.visualAssets.GetEntranceSourceRect(direction);
+            Rectangle entranceBounds = this.GetEntranceSpriteBounds(logicalHole, direction, entrance, source);
+
+            if (entrance is not null)
+            {
+                this.DrawTextureRegion(
+                    batch,
+                    entrance,
+                    source,
+                    entranceBounds,
+                    tint
+                );
+            }
+            else
+            {
+                this.DrawFallbackEntrance(batch, entranceBounds, direction, alpha, invalid);
+            }
+        }
+
+        if (includeCart)
+        {
+            this.DrawMinecartSprite(
+                batch,
+                tileX,
+                tileY,
+                direction,
+                visuals.MinecartStyle,
+                alpha,
+                invalid,
+                0.999f
+            );
+        }
     }
 
     private void DrawMinecartSprite(
@@ -328,8 +283,9 @@ public sealed class MinecartRenderer
         Rectangle logicalCart = this.WorldToScreen(
             StationGeometry.GetCartPixelBounds(tileX, tileY, direction)
         );
-        Rectangle minecartBounds = this.GetMinecartSpriteBounds(logicalCart, direction);
         Texture2D? minecart = this.visualAssets.GetMinecart(style);
+        Rectangle source = this.visualAssets.GetMinecartSourceRect(direction);
+        Rectangle minecartBounds = this.GetMinecartSpriteBounds(logicalCart, minecart, source);
         Color tint = (invalid ? new Color(255, 105, 105) : Color.White) * alpha;
 
         if (minecart is not null)
@@ -337,7 +293,7 @@ public sealed class MinecartRenderer
             batch.Draw(
                 minecart,
                 minecartBounds,
-                this.visualAssets.GetMinecartSourceRect(direction),
+                source,
                 tint,
                 0f,
                 Vector2.Zero,
@@ -407,47 +363,49 @@ public sealed class MinecartRenderer
         batch.Draw(texture, destination, source, tint, 0f, Vector2.Zero, SpriteEffects.None, 0f);
     }
 
-    private Rectangle GetEntranceSpriteBounds(Rectangle logicalBounds, int direction)
+    private Rectangle GetEntranceSpriteBounds(
+        Rectangle tile, int direction, Texture2D? texture, Rectangle source)
     {
-        direction = StationGeometry.NormalizeDirection(direction);
+        int scale = EntrancePixelScale;
+        Rectangle ink = texture is null
+            ? new Rectangle(0, 0, source.Width, source.Height)
+            : this.visualAssets.GetOpaqueBounds(texture, source);
+        int x = tile.Center.X - (ink.Left + ink.Right) * scale / 2;
+        int y = tile.Bottom - ink.Bottom * scale;
 
-        int x = direction switch
+        // Attach the visible portal edge to the adjacent rail tile.
+        switch (StationGeometry.NormalizeDirection(direction))
         {
-            1 => logicalBounds.Right - EntranceWorldSize,
-            3 => logicalBounds.Left,
-            _ => logicalBounds.Center.X - EntranceWorldSize / 2
-        };
+            case 0:
+                y = tile.Top - ink.Top * scale;
+                break;
+            case 1:
+                x = tile.Right - ink.Right * scale;
+                break;
+            case 3:
+                x = tile.Left - ink.Left * scale;
+                break;
+        }
 
-        return new Rectangle(
-            x,
-            logicalBounds.Bottom - EntranceWorldSize,
-            EntranceWorldSize,
-            EntranceWorldSize
-        );
+        return new Rectangle(x, y, source.Width * scale, source.Height * scale);
     }
 
     private Rectangle GetTrackSpriteBounds(Rectangle logicalBounds)
-    {
-        return new Rectangle(
-            logicalBounds.X,
-            logicalBounds.Y + TrackGroundOffsetY,
-            logicalBounds.Width,
-            logicalBounds.Height
-        );
-    }
+        => logicalBounds;
 
     private Rectangle GetTrackEntranceOverlapBounds(Rectangle logicalBounds, int direction)
     {
         Rectangle groundBounds = this.GetTrackSpriteBounds(logicalBounds);
+        int overlap = Game1.tileSize / 2;
         Point forward = StationGeometry.GetForwardVector(direction);
         Point back = new(-forward.X, -forward.Y);
 
         if (back.X < 0)
         {
             return new Rectangle(
-                groundBounds.X - TrackEntranceOverlap,
+                groundBounds.X - overlap,
                 groundBounds.Y,
-                TrackEntranceOverlap,
+                overlap,
                 groundBounds.Height
             );
         }
@@ -457,7 +415,7 @@ public sealed class MinecartRenderer
             return new Rectangle(
                 groundBounds.Right,
                 groundBounds.Y,
-                TrackEntranceOverlap,
+                overlap,
                 groundBounds.Height
             );
         }
@@ -466,9 +424,9 @@ public sealed class MinecartRenderer
         {
             return new Rectangle(
                 groundBounds.X,
-                groundBounds.Y - TrackEntranceOverlap,
+                groundBounds.Y - overlap,
                 groundBounds.Width,
-                TrackEntranceOverlap
+                overlap
             );
         }
 
@@ -476,7 +434,7 @@ public sealed class MinecartRenderer
             groundBounds.X,
             groundBounds.Bottom,
             groundBounds.Width,
-            TrackEntranceOverlap
+            overlap
         );
     }
 
@@ -509,27 +467,17 @@ public sealed class MinecartRenderer
         );
     }
 
-    private Rectangle GetMinecartSpriteBounds(Rectangle logicalBounds, int direction)
+    private Rectangle GetMinecartSpriteBounds(Rectangle tile, Texture2D? texture, Rectangle source)
     {
-        int sourceBottomPadding = StationGeometry.NormalizeDirection(direction) switch
-        {
-            0 => 0,
-            1 => 1,
-            2 => 4,
-            3 => 1,
-            _ => 0
-        };
-
-        int worldBottomPadding = (int)Math.Round(
-            sourceBottomPadding
-                * (MinecartWorldSize / (double)MinecartVisualAssets.MinecartFrameHeight)
-        );
-
+        int scale = MinecartPixelScale;
+        Rectangle ink = texture is null
+            ? new Rectangle(0, 0, source.Width, source.Height)
+            : this.visualAssets.GetOpaqueBounds(texture, source);
         return new Rectangle(
-            logicalBounds.Center.X - MinecartWorldSize / 2,
-            logicalBounds.Bottom - MinecartWorldSize + worldBottomPadding,
-            MinecartWorldSize,
-            MinecartWorldSize
+            tile.Center.X - (ink.Left + ink.Right) * scale / 2,
+            tile.Bottom - ink.Bottom * scale,
+            source.Width * scale,
+            source.Height * scale
         );
     }
 
@@ -540,8 +488,8 @@ public sealed class MinecartRenderer
         bool vertical = StationGeometry.NormalizeDirection(direction) is 0 or 2;
 
         Rectangle opening = vertical
-            ? new Rectangle(bounds.Center.X - 18, bounds.Y - 24, 36, 76)
-            : new Rectangle(bounds.X - 12, bounds.Center.Y - 18, 88, 36);
+            ? new Rectangle(bounds.Center.X - 18, bounds.Bottom - 64, 36, 64)
+            : new Rectangle(bounds.Center.X - 34, bounds.Bottom - 54, 68, 36);
 
         this.Fill(batch, opening, dark);
         this.Outline(batch, opening, frame, 6);
@@ -578,8 +526,8 @@ public sealed class MinecartRenderer
         bool vertical = StationGeometry.NormalizeDirection(direction) is 0 or 2;
 
         Rectangle body = vertical
-            ? new Rectangle(bounds.Center.X - 22, bounds.Center.Y - 18, 44, 36)
-            : new Rectangle(bounds.Center.X - 30, bounds.Center.Y - 14, 60, 28);
+            ? new Rectangle(bounds.Center.X - 22, bounds.Bottom - 44, 44, 36)
+            : new Rectangle(bounds.Center.X - 30, bounds.Bottom - 36, 60, 28);
 
         this.Fill(batch, body, outline);
         this.Fill(batch, new Rectangle(body.X + 4, body.Y + 4, body.Width - 8, body.Height - 8), wood);

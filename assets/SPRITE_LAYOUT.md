@@ -13,3 +13,5 @@ World rendering remains independent from the logical station footprint and uses 
 - entrance: 96x96 world pixels (48 -> 96, x2), with visual overhang allowed.
 
 The minecart still occupies exactly one logical tile, and the interaction area, placement geometry, travel data and save format are unchanged. Procedural drawing remains fallback-only if an asset is missing.
+
+The renderer aligns rails directly to the map grid, anchors the visible artwork rather than transparent frame padding, and uses the same geometry for preview and placed stations. The cart is drawn only once per pass.

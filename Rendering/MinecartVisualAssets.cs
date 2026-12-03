@@ -34,6 +34,7 @@ public sealed class MinecartVisualAssets
     private Texture2D? tracks;
     private Texture2D? wallHole;
     private bool loaded;
+    private readonly Dictionary<(Texture2D Texture, Rectangle Frame), Rectangle> opaqueBounds = new();
 
     public MinecartVisualAssets(IModHelper helper, IMonitor? monitor = null)
     {
@@ -115,8 +116,43 @@ public sealed class MinecartVisualAssets
         return new Rectangle(x, 0, TrackFrameSize, TrackFrameSize);
     }
 
+    // Cache frame bounds so transparent atlas padding cannot change ground anchors.
+    public Rectangle GetOpaqueBounds(Texture2D texture, Rectangle frame)
+    {
+        var key = (texture, frame);
+        if (this.opaqueBounds.TryGetValue(key, out Rectangle cached))
+            return cached;
+
+        Rectangle result = new(0, 0, frame.Width, frame.Height);
+        try
+        {
+            var pixels = new Color[texture.Width * texture.Height];
+            texture.GetData(pixels);
+            int left = frame.Width, top = frame.Height, right = -1, bottom = -1;
+            for (int y = 0; y < frame.Height; y++)
+            for (int x = 0; x < frame.Width; x++)
+            {
+                if (pixels[(frame.Y + y) * texture.Width + frame.X + x].A == 0)
+                    continue;
+                left = Math.Min(left, x);
+                top = Math.Min(top, y);
+                right = Math.Max(right, x);
+                bottom = Math.Max(bottom, y);
+            }
+            if (right >= left && bottom >= top)
+                result = new Rectangle(left, top, right - left + 1, bottom - top + 1);
+        }
+        catch (Exception ex)
+        {
+            this.monitor?.Log($"Couldn't measure sprite padding: {ex.Message}", LogLevel.Debug);
+        }
+        this.opaqueBounds[key] = result;
+        return result;
+    }
+
     public void Invalidate()
     {
+        this.opaqueBounds.Clear();
         this.minecartVariants.Clear();
         this.trackVariants.Clear();
         this.entranceVariants.Clear();

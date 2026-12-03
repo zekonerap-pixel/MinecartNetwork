@@ -9,7 +9,7 @@ public static class StationGeometry
     public const int MaxTrackLength = 8;
     public const int DefaultTrackLength = 2;
 
-    private const int CartCollisionWidth = 80;
+    private const int CartCollisionWidth = 64;
     private const int CartCollisionDepth = 64;
     private const int EntranceCollisionSpan = 56;
     private const int EntranceCollisionThickness = 20;
@@ -31,7 +31,7 @@ public static class StationGeometry
 
     /// <summary>
     /// Get the logical minecart footprint. The station origin remains exactly one tile;
-    /// its larger physical furniture-style hitbox is exposed separately by GetCartCollisionBounds.
+    /// its physical hitbox is exposed separately by GetCartCollisionBounds.
     /// </summary>
     public static IReadOnlyList<Point> GetCartTiles(int tileX, int tileY, int direction)
         => new[] { new Point(tileX, tileY) };
@@ -112,9 +112,8 @@ public static class StationGeometry
     }
 
     /// <summary>
-    /// Furniture-style physical cart footprint: two tiles wide by one tile deep, centered on the
-    /// logical cart tile and anchored to its bottom edge. The 128px-tall artwork may extend upward
-    /// without turning that visual height into collision.
+    /// Physical cart footprint: one tile wide by one tile deep, centered on the
+    /// logical cart tile. Visual padding does not change collision.
     /// </summary>
     public static Rectangle GetCartCollisionBounds(int tileX, int tileY)
     {
@@ -129,7 +128,7 @@ public static class StationGeometry
 
     /// <summary>
     /// Physical collision for the mine entrance. It hugs the back edge of the logical hole tile,
-    /// which represents the wall plane, instead of blocking the whole 192px-tall visual.
+    /// which represents the wall plane, instead of blocking the whole 96px-tall visual.
     /// </summary>
     public static Rectangle GetEntranceCollisionBounds(
         int tileX,

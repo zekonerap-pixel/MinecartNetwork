@@ -10,7 +10,7 @@ using StardewValley;
 namespace MinecartNetwork.Patches;
 
 /// <summary>
-/// Draw placed stations in the normal world pass, then add the cart again at its
+/// Draw tracks and portals in the normal world pass, then draw the cart once at its
 /// furniture-style layer depth so Stardew's own sorting controls player front/back order.
 /// </summary>
 internal static class StationDepthRenderPatch
@@ -91,7 +91,7 @@ internal static class StationDepthRenderPatch
                 if (!IsVisibleStation(station, locationName))
                     continue;
 
-                renderer.DrawStationForStation(batch, station, 1f, false);
+                renderer.DrawStationForStation(batch, station, 1f, false, includeCart: false);
             }
         }
         catch (Exception ex)
