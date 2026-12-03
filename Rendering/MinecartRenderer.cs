@@ -17,6 +17,14 @@ public sealed class MinecartRenderer
     private const int CompactCartTargetExtent = 88;
     private const int EntrancePixelScale = 2;
 
+    // Ground artwork must not share depth zero with map decorations or
+    // portals. SpriteBatch depth sorting is not stable for equal keys.
+    // These fixed bands are independent of player position and viewport.
+    private const float RailDepth = 0.00010f;
+    private const float RailOverlapDepth = 0.00011f;
+    private const float PortalGroundDepth = 0.00020f;
+    private const float PreviewOutlineDepth = 0.997f;
+
     private readonly IModHelper helper;
     private readonly StationManager stations;
     private readonly PlacementManager placement;
@@ -239,6 +247,13 @@ public sealed class MinecartRenderer
             int effectiveLength = hasTracks ? trackLength : 0;
             IReadOnlyList<Point> holeTiles = StationGeometry.GetHoleTiles(tileX, tileY, direction, effectiveLength);
             Rectangle logicalHole = this.GetScreenBounds(holeTiles);
+            // Sort the portal from its world-space foot, not its screen Y.
+            // A tiny X tie-breaker keeps adjacent portals deterministic.
+            Point holeTile = holeTiles[0];
+            float portalDepth = Math.Clamp(
+                ((holeTile.Y + 1) * Game1.tileSize + 0.25f) / 10000f
+                    + Math.Clamp(holeTile.X, 0, 1000) * 0.00000001f,
+                PortalGroundDepth, 0.998f);
             Texture2D? entrance = this.visualAssets.GetWallHole(visuals.EntranceStyle);
             Rectangle source = this.visualAssets.GetEntranceSourceRect(direction);
             Rectangle entranceBounds = this.GetEntranceSpriteBounds(logicalHole, direction, entrance, source);
@@ -250,12 +265,13 @@ public sealed class MinecartRenderer
                     entrance,
                     source,
                     entranceBounds,
-                    tint
+                    tint,
+                    portalDepth
                 );
             }
             else
             {
-                this.DrawFallbackEntrance(batch, entranceBounds, direction, alpha, invalid);
+                this.DrawFallbackEntrance(batch, entranceBounds, direction, alpha, invalid, portalDepth);
             }
         }
 
@@ -310,7 +326,7 @@ public sealed class MinecartRenderer
         }
         else
         {
-            this.DrawFallbackMinecart(batch, minecartBounds, direction, alpha, invalid);
+            this.DrawFallbackMinecart(batch, minecartBounds, direction, alpha, invalid, layerDepth);
         }
     }
 
@@ -360,12 +376,12 @@ public sealed class MinecartRenderer
         Rectangle clippedDestination = vertical
             ? new Rectangle(tile.X, tile.Y + worldStart, tile.Width, worldEnd - worldStart)
             : new Rectangle(tile.X + worldStart, tile.Y, worldEnd - worldStart, tile.Height);
-        this.DrawTextureRegion(batch, tracks, clippedSource, clippedDestination, tint);
+        this.DrawTextureRegion(batch, tracks, clippedSource, clippedDestination, tint, RailDepth);
 
         if (extendIntoEntrance)
             this.DrawTextureRegion(batch, tracks,
                 this.GetTrackEntranceOverlapSource(source, direction),
-                this.GetTrackEntranceOverlapBounds(tile, direction), tint);
+                this.GetTrackEntranceOverlapBounds(tile, direction), tint, RailOverlapDepth);
     }
 
     private void DrawTrackVisual(
@@ -382,9 +398,9 @@ public sealed class MinecartRenderer
         Rectangle destination = this.GetTrackSpriteBounds(logicalBounds);
 
         if (tracks is not null)
-            this.DrawTextureRegion(batch, tracks, source, destination, tint);
+            this.DrawTextureRegion(batch, tracks, source, destination, tint, RailDepth);
         else
-            this.DrawFallbackTracks(batch, destination, direction, alpha, invalid);
+            this.DrawFallbackTracks(batch, destination, direction, alpha, invalid, RailDepth);
 
         if (!extendIntoEntrance)
             return;
@@ -398,12 +414,13 @@ public sealed class MinecartRenderer
                 tracks,
                 this.GetTrackEntranceOverlapSource(source, direction),
                 overlapBounds,
-                tint
+                tint,
+                RailOverlapDepth
             );
         }
         else
         {
-            this.DrawFallbackTracks(batch, overlapBounds, direction, alpha, invalid);
+            this.DrawFallbackTracks(batch, overlapBounds, direction, alpha, invalid, RailOverlapDepth);
         }
     }
 
@@ -419,9 +436,10 @@ public sealed class MinecartRenderer
         Texture2D texture,
         Rectangle source,
         Rectangle destination,
-        Color tint)
+        Color tint,
+        float layerDepth)
     {
-        batch.Draw(texture, destination, source, tint, 0f, Vector2.Zero, SpriteEffects.None, 0f);
+        batch.Draw(texture, destination, source, tint, 0f, Vector2.Zero, SpriteEffects.None, layerDepth);
     }
 
     private Rectangle GetEntranceSpriteBounds(
@@ -629,7 +647,7 @@ public sealed class MinecartRenderer
         return Math.Clamp((int)Math.Round(CompactCartTargetExtent / (double)maxExtent), 3, 4);
     }
 
-    private void DrawFallbackEntrance(SpriteBatch batch, Rectangle bounds, int direction, float alpha, bool invalid)
+    private void DrawFallbackEntrance(SpriteBatch batch, Rectangle bounds, int direction, float alpha, bool invalid, float layerDepth)
     {
         Color frame = (invalid ? new Color(150, 55, 48) : new Color(120, 70, 38)) * alpha;
         Color dark = Color.Black * (0.82f * alpha);
@@ -639,11 +657,11 @@ public sealed class MinecartRenderer
             ? new Rectangle(bounds.Center.X - 18, bounds.Bottom - 64, 36, 64)
             : new Rectangle(bounds.Center.X - 34, bounds.Bottom - 54, 68, 36);
 
-        this.Fill(batch, opening, dark);
-        this.Outline(batch, opening, frame, 6);
+        this.Fill(batch, opening, dark, layerDepth);
+        this.Outline(batch, opening, frame, 6, Math.Min(0.999f, layerDepth + 0.000001f));
     }
 
-    private void DrawFallbackTracks(SpriteBatch batch, Rectangle bounds, int direction, float alpha, bool invalid)
+    private void DrawFallbackTracks(SpriteBatch batch, Rectangle bounds, int direction, float alpha, bool invalid, float layerDepth)
     {
         Color rail = (invalid ? new Color(180, 70, 65) : new Color(130, 125, 115)) * alpha;
         Color sleeper = (invalid ? new Color(145, 50, 45) : new Color(105, 65, 40)) * alpha;
@@ -652,22 +670,22 @@ public sealed class MinecartRenderer
         if (vertical)
         {
             int centerX = bounds.Center.X;
-            this.Fill(batch, new Rectangle(centerX - 10, bounds.Y, 4, bounds.Height), rail);
-            this.Fill(batch, new Rectangle(centerX + 6, bounds.Y, 4, bounds.Height), rail);
+            this.Fill(batch, new Rectangle(centerX - 10, bounds.Y, 4, bounds.Height), rail, layerDepth + 0.000001f);
+            this.Fill(batch, new Rectangle(centerX + 6, bounds.Y, 4, bounds.Height), rail, layerDepth + 0.000001f);
             for (int y = bounds.Y + 6; y < bounds.Bottom; y += 16)
-                this.Fill(batch, new Rectangle(centerX - 16, y, 32, 4), sleeper);
+                this.Fill(batch, new Rectangle(centerX - 16, y, 32, 4), sleeper, layerDepth);
         }
         else
         {
             int centerY = bounds.Center.Y;
-            this.Fill(batch, new Rectangle(bounds.X, centerY - 10, bounds.Width, 4), rail);
-            this.Fill(batch, new Rectangle(bounds.X, centerY + 6, bounds.Width, 4), rail);
+            this.Fill(batch, new Rectangle(bounds.X, centerY - 10, bounds.Width, 4), rail, layerDepth + 0.000001f);
+            this.Fill(batch, new Rectangle(bounds.X, centerY + 6, bounds.Width, 4), rail, layerDepth + 0.000001f);
             for (int x = bounds.X + 6; x < bounds.Right; x += 16)
-                this.Fill(batch, new Rectangle(x, centerY - 16, 4, 32), sleeper);
+                this.Fill(batch, new Rectangle(x, centerY - 16, 4, 32), sleeper, layerDepth);
         }
     }
 
-    private void DrawFallbackMinecart(SpriteBatch batch, Rectangle bounds, int direction, float alpha, bool invalid)
+    private void DrawFallbackMinecart(SpriteBatch batch, Rectangle bounds, int direction, float alpha, bool invalid, float layerDepth)
     {
         Color outline = (invalid ? new Color(100, 30, 30) : new Color(45, 37, 33)) * alpha;
         Color wood = (invalid ? new Color(155, 55, 48) : new Color(120, 70, 42)) * alpha;
@@ -677,8 +695,8 @@ public sealed class MinecartRenderer
             ? new Rectangle(bounds.Center.X - 22, bounds.Bottom - 44, 44, 36)
             : new Rectangle(bounds.Center.X - 30, bounds.Bottom - 36, 60, 28);
 
-        this.Fill(batch, body, outline);
-        this.Fill(batch, new Rectangle(body.X + 4, body.Y + 4, body.Width - 8, body.Height - 8), wood);
+        this.Fill(batch, body, outline, layerDepth);
+        this.Fill(batch, new Rectangle(body.X + 4, body.Y + 4, body.Width - 8, body.Height - 8), wood, Math.Min(1f, layerDepth + 0.000001f));
     }
 
     private void DrawPlacementFootprint(SpriteBatch batch, int tileX, int tileY, bool valid)
@@ -699,14 +717,15 @@ public sealed class MinecartRenderer
         foreach (Point tile in constructionTiles)
         {
             Rectangle world = StationGeometry.GetTilePixelBounds(tile);
-            this.Outline(batch, this.WorldToScreen(world), bodyColor, 3);
+            this.Outline(batch, this.WorldToScreen(world), bodyColor, 3, PreviewOutlineDepth);
         }
 
         this.Outline(
             batch,
             this.WorldToScreen(StationGeometry.GetTilePixelBounds(arrival)),
             arrivalColor,
-            5
+            5,
+            PreviewOutlineDepth
         );
     }
 
@@ -747,16 +766,16 @@ public sealed class MinecartRenderer
         return this.helper.Translation.Get(key);
     }
 
-    private void Fill(SpriteBatch batch, Rectangle rectangle, Color color)
+    private void Fill(SpriteBatch batch, Rectangle rectangle, Color color, float layerDepth)
     {
-        batch.Draw(Game1.staminaRect, rectangle, color);
+        batch.Draw(Game1.staminaRect, rectangle, null, color, 0f, Vector2.Zero, SpriteEffects.None, layerDepth);
     }
 
-    private void Outline(SpriteBatch batch, Rectangle rectangle, Color color, int thickness)
+    private void Outline(SpriteBatch batch, Rectangle rectangle, Color color, int thickness, float layerDepth)
     {
-        this.Fill(batch, new Rectangle(rectangle.X, rectangle.Y, rectangle.Width, thickness), color);
-        this.Fill(batch, new Rectangle(rectangle.X, rectangle.Bottom - thickness, rectangle.Width, thickness), color);
-        this.Fill(batch, new Rectangle(rectangle.X, rectangle.Y, thickness, rectangle.Height), color);
-        this.Fill(batch, new Rectangle(rectangle.Right - thickness, rectangle.Y, thickness, rectangle.Height), color);
+        this.Fill(batch, new Rectangle(rectangle.X, rectangle.Y, rectangle.Width, thickness), color, layerDepth);
+        this.Fill(batch, new Rectangle(rectangle.X, rectangle.Bottom - thickness, rectangle.Width, thickness), color, layerDepth);
+        this.Fill(batch, new Rectangle(rectangle.X, rectangle.Y, thickness, rectangle.Height), color, layerDepth);
+        this.Fill(batch, new Rectangle(rectangle.Right - thickness, rectangle.Y, thickness, rectangle.Height), color, layerDepth);
     }
 }
