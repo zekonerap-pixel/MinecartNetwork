@@ -144,6 +144,7 @@ public sealed class MinecartRenderer
             station.VisualTileY!.Value,
             station.StationDirection,
             visuals.MinecartStyle,
+            visuals.TrackStyle,
             alpha,
             invalid,
             layerDepth
@@ -218,12 +219,14 @@ public sealed class MinecartRenderer
                 StationGeometry.GetCartPixelBounds(tileX, tileY, direction)
             );
 
-            this.DrawTrackVisual(
+            this.DrawCartTrack(
                 batch,
                 tracks,
                 source,
                 logicalCartTrack,
                 direction,
+                visuals,
+                hasRearConnection: trackLength > 0 || hasWallHole,
                 extendIntoEntrance: hasWallHole && trackLength == 0,
                 tint,
                 alpha,
@@ -264,6 +267,7 @@ public sealed class MinecartRenderer
                 tileY,
                 direction,
                 visuals.MinecartStyle,
+                visuals.TrackStyle,
                 alpha,
                 invalid,
                 0.999f
@@ -277,6 +281,7 @@ public sealed class MinecartRenderer
         int tileY,
         int direction,
         string style,
+        string trackStyle,
         float alpha,
         bool invalid,
         float layerDepth)
@@ -287,7 +292,7 @@ public sealed class MinecartRenderer
         );
         Texture2D? minecart = this.visualAssets.GetMinecart(style);
         Rectangle source = this.visualAssets.GetMinecartSourceRect(direction);
-        Rectangle minecartBounds = this.GetMinecartSpriteBounds(logicalCart, direction, style, minecart, source);
+        Rectangle minecartBounds = this.GetMinecartSpriteBounds(logicalCart, direction, style, trackStyle, minecart, source);
         Color tint = (invalid ? new Color(255, 105, 105) : Color.White) * alpha;
 
         if (minecart is not null)
@@ -307,6 +312,60 @@ public sealed class MinecartRenderer
         {
             this.DrawFallbackMinecart(batch, minecartBounds, direction, alpha, invalid);
         }
+    }
+
+    private void DrawCartTrack(
+        SpriteBatch batch, Texture2D? tracks, Rectangle source, Rectangle tile,
+        int direction, ResolvedStationVisualStyles visuals, bool hasRearConnection,
+        bool extendIntoEntrance, Color tint, float alpha, bool invalid)
+    {
+        if (tracks is null)
+        {
+            this.DrawTrackVisual(batch, tracks, source, tile, direction,
+                extendIntoEntrance, tint, alpha, invalid);
+            return;
+        }
+
+        Texture2D? cart = this.visualAssets.GetMinecart(visuals.MinecartStyle);
+        Rectangle cartSource = this.visualAssets.GetMinecartSourceRect(direction);
+        Rectangle cartBounds = this.GetMinecartSpriteBounds(tile, direction,
+            visuals.MinecartStyle, visuals.TrackStyle, cart, cartSource);
+        Rectangle ink = cart is null
+            ? new Rectangle(0, 0, cartSource.Width, cartSource.Height)
+            : this.visualAssets.GetOpaqueBounds(cart, cartSource);
+        int cartScale = this.GetCartPixelScale(visuals.MinecartStyle, cart);
+        Rectangle visible = new(cartBounds.X + ink.X * cartScale,
+            cartBounds.Y + ink.Y * cartScale, ink.Width * cartScale, ink.Height * cartScale);
+
+        // Only trim the exposed end of the cart's rail tile. Keep the rear
+        // full length whenever it connects to another segment or the portal.
+        bool vertical = StationGeometry.NormalizeDirection(direction) is 0 or 2;
+        bool forwardPositive = StationGeometry.NormalizeDirection(direction) is 1 or 2;
+        int tileStart = vertical ? tile.Top : tile.Left;
+        int tileLength = vertical ? tile.Height : tile.Width;
+        int sourceLength = vertical ? source.Height : source.Width;
+        int visibleStart = (vertical ? visible.Top : visible.Left) - tileStart;
+        int visibleEnd = (vertical ? visible.Bottom : visible.Right) - tileStart;
+        int start = hasRearConnection && forwardPositive ? 0
+            : Math.Clamp((int)Math.Floor(visibleStart * sourceLength / (double)tileLength), 0, sourceLength - 1);
+        int end = hasRearConnection && !forwardPositive ? sourceLength
+            : Math.Clamp((int)Math.Ceiling(visibleEnd * sourceLength / (double)tileLength), start + 1, sourceLength);
+
+        // Crop in native source pixels; do not stretch the rail pattern.
+        int worldStart = start * tileLength / sourceLength;
+        int worldEnd = end * tileLength / sourceLength;
+        Rectangle clippedSource = vertical
+            ? new Rectangle(source.X, source.Y + start, source.Width, end - start)
+            : new Rectangle(source.X + start, source.Y, end - start, source.Height);
+        Rectangle clippedDestination = vertical
+            ? new Rectangle(tile.X, tile.Y + worldStart, tile.Width, worldEnd - worldStart)
+            : new Rectangle(tile.X + worldStart, tile.Y, worldEnd - worldStart, tile.Height);
+        this.DrawTextureRegion(batch, tracks, clippedSource, clippedDestination, tint);
+
+        if (extendIntoEntrance)
+            this.DrawTextureRegion(batch, tracks,
+                this.GetTrackEntranceOverlapSource(source, direction),
+                this.GetTrackEntranceOverlapBounds(tile, direction), tint);
     }
 
     private void DrawTrackVisual(
@@ -470,21 +529,46 @@ public sealed class MinecartRenderer
     }
 
     private Rectangle GetMinecartSpriteBounds(
-        Rectangle tile, int direction, string style, Texture2D? texture, Rectangle source)
+        Rectangle tile, int direction, string style, string trackStyle, Texture2D? texture, Rectangle source)
     {
         int scale = this.GetCartPixelScale(style, texture);
         Rectangle ink = texture is null
             ? new Rectangle(0, 0, source.Width, source.Height)
             : this.visualAssets.GetOpaqueBounds(texture, source);
-
-        // Wheels sit on the rail bed, not at the bottom of the map tile.
-        // Horizontal tracks have a front rail near the lower quarter;
-        // vertical tracks run along the tile and need a slightly lower base.
         bool vertical = StationGeometry.NormalizeDirection(direction) is 0 or 2;
-        int railBaseY = tile.Bottom - (vertical ? tile.Height / 8 : tile.Height / 4);
+
+        // Measure the selected rail atlas rather than assuming every style
+        // has identical padding. Use the same anchor with tracks hidden.
+        Rectangle railFrame = this.visualAssets.GetTrackSourceRect(direction);
+        Texture2D? rail = this.visualAssets.GetTracks(trackStyle);
+        Rectangle railInk = rail is null
+            ? new Rectangle(0, 0, railFrame.Width, railFrame.Height)
+            : this.visualAssets.GetOpaqueBounds(rail, railFrame);
+        int railCenterX = vertical
+            ? tile.Left + (railInk.Left + railInk.Right) * tile.Width / (2 * railFrame.Width)
+            : tile.Center.X;
+        int railBaseY = vertical
+            ? tile.Bottom - tile.Height / 8
+            : tile.Top + railInk.Bottom * tile.Height / railFrame.Height - tile.Height / railFrame.Height;
+
+        // The large, detailed frames have asymmetric upper bodies. Center
+        // the lower running gear on the rails instead of the upper silhouette.
+        int cartAnchorX2 = ink.Left + ink.Right;
+        string normalized = ModConfig.NormalizeStationVisualStyle(style);
+        if (texture is not null &&
+            (normalized.Equals(ModConfig.StationVisualMiner, StringComparison.OrdinalIgnoreCase)
+             || normalized.Equals(ModConfig.StationVisualRustic, StringComparison.OrdinalIgnoreCase)))
+        {
+            int lowerHeight = Math.Max(1, ink.Height / 3);
+            Rectangle lowerFrame = new(source.X, source.Y + ink.Bottom - lowerHeight,
+                source.Width, lowerHeight);
+            Rectangle lowerInk = this.visualAssets.GetOpaqueBounds(texture, lowerFrame);
+            int lowerCenterX2 = lowerInk.Left + lowerInk.Right;
+            cartAnchorX2 = Math.Clamp(lowerCenterX2, cartAnchorX2 - 4, cartAnchorX2 + 4);
+        }
 
         return new Rectangle(
-            tile.Center.X - (ink.Left + ink.Right) * scale / 2,
+            railCenterX - cartAnchorX2 * scale / 2,
             railBaseY - ink.Bottom * scale,
             source.Width * scale,
             source.Height * scale
