@@ -1,5 +1,7 @@
 {
   "mod.name": "Minecart Network",
+  "menu.search": "Search...",
+  "menu.search-empty": "No matching destinations.",
   "menu.title": "Minecart Network",
   "menu.origin": "Origin: {{name}}",
   "menu.empty": "There are no other destinations available.",

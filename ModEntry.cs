@@ -104,6 +104,7 @@ public sealed class ModEntry : Mod
         helper.Events.Input.ButtonPressed += this.InteractionManager.OnButtonPressed;
         helper.Events.Input.ButtonPressed += this.ManagementMenuController.OnButtonPressed;
         helper.Events.Display.MenuChanged += this.PlacementManager.OnMenuChanged;
+        helper.Events.Display.MenuChanged += this.OnSearchMenuChanged;
 
         // Placed stations are normally drawn around the local Farmer.draw call so they participate
         // in the same front/back relationship as building-like world objects. If the runtime method
@@ -284,6 +285,12 @@ public sealed class ModEntry : Mod
             excludedVanillaDestinationId: excludeDestinationId
         );
         return true;
+    }
+
+    private void OnSearchMenuChanged(object? sender, MenuChangedEventArgs e)
+    {
+        if (e.OldMenu is MinecartMenu oldMenu && !ReferenceEquals(e.OldMenu, e.NewMenu))
+            oldMenu.ReleaseSearchFocus();
     }
 
     private void OnGameLaunched(object? sender, GameLaunchedEventArgs e)

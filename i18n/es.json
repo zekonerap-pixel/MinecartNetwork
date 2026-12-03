@@ -1,5 +1,7 @@
 {
   "mod.name": "Red de vagonetas",
+  "menu.search": "Buscar...",
+  "menu.search-empty": "No hay destinos que coincidan.",
   "menu.title": "Red de vagonetas",
   "menu.origin": "Origen: {{name}}",
   "menu.empty": "No hay otros destinos disponibles.",

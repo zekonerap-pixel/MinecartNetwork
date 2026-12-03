@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -56,6 +57,10 @@ public sealed class MinecartMenu : IClickableMenu
     private readonly List<MenuGroup> destinationGroups = new();
     private readonly List<MenuRow> visibleRows = new();
 
+    private readonly TextBox searchBox;
+    private string searchQuery = string.Empty;
+    private bool IsSearching => this.searchQuery.Length > 0;
+
     private int scrollOffset;
     private int maxScroll;
     private int selectedIndex = -1;
@@ -92,6 +97,11 @@ public sealed class MinecartMenu : IClickableMenu
         this.excludedCustomStationId = excludedCustomStationId;
         this.excludedVanillaDestinationId = excludedVanillaDestinationId;
 
+        this.searchBox = new TextBox(null, null, MenuFont, Color.White)
+        {
+            limitWidth = false,
+            textLimit = 80
+        };
         this.RefreshDestinations();
         this.CollapseAllCategories();
         this.BuildRows();
@@ -102,8 +112,25 @@ public sealed class MinecartMenu : IClickableMenu
 
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
-        base.receiveLeftClick(x, y, playSound);
         this.controllerNavigationActive = false;
+
+        if (this.ClearSearchBounds.Contains(x, y) && this.searchBox.Text.Length > 0)
+        {
+            this.searchBox.Text = string.Empty;
+            this.SyncSearch();
+            this.FocusSearch();
+            return;
+        }
+
+        if (this.SearchBounds.Contains(x, y))
+        {
+            this.FocusSearch();
+            return;
+        }
+
+        this.ReleaseSearchFocus();
+        this.SyncSearch();
+        base.receiveLeftClick(x, y, playSound);
 
         if (this.upperRightCloseButton?.containsPoint(x, y) == true)
             return;
@@ -135,8 +162,64 @@ public sealed class MinecartMenu : IClickableMenu
         }
     }
 
+    public override void update(GameTime time)
+    {
+        base.update(time);
+        this.SyncSearch();
+    }
+
+    private void FocusSearch()
+    {
+        this.searchBox.Selected = true;
+        Game1.keyboardDispatcher.Subscriber = this.searchBox;
+    }
+
+    internal void ReleaseSearchFocus()
+    {
+        this.searchBox.Selected = false;
+        if (Game1.keyboardDispatcher.Subscriber == this.searchBox)
+            Game1.keyboardDispatcher.Subscriber = null;
+    }
+
+    public override void receiveKeyPress(Keys key)
+    {
+        if (this.searchBox.Selected)
+        {
+            if (key == Keys.Escape || key == Keys.Enter || key == Keys.Tab)
+            {
+                this.ReleaseSearchFocus();
+                this.SyncSearch();
+            }
+            return;
+        }
+        base.receiveKeyPress(key);
+    }
+
+    private void SyncSearch()
+    {
+        string query = this.searchBox.Text.Trim();
+        if (string.Equals(query, this.searchQuery, StringComparison.Ordinal))
+            return;
+
+        this.searchQuery = query;
+        this.scrollOffset = 0;
+        this.selectedIndex = -1;
+        this.BuildRows();
+    }
+
+    private static bool MatchesSearch(MenuDestination destination, string query)
+    {
+        string searchable = destination.Name + " " + destination.Category;
+        CompareInfo comparer = CultureInfo.CurrentCulture.CompareInfo;
+        return query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .All(term => comparer.IndexOf(searchable, term,
+                CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
+    }
+
     public override void receiveGamePadButton(Buttons button)
     {
+        this.ReleaseSearchFocus();
+        this.SyncSearch();
         this.controllerNavigationActive = true;
 
         switch (button)
@@ -206,7 +289,7 @@ public sealed class MinecartMenu : IClickableMenu
         Rectangle titleBounds = new(
             this.xPositionOnScreen + 36,
             this.yPositionOnScreen + 16,
-            this.width - 108,
+            Math.Max(1, this.SearchBounds.Left - this.xPositionOnScreen - 52),
             52
         );
         this.DrawLeftCenteredScaledText(
@@ -215,10 +298,12 @@ public sealed class MinecartMenu : IClickableMenu
             this.helper.Translation.Get("menu.title"),
             MenuTitleFont,
             TitleScale,
-            0.86f,
+            0.55f,
             this.UseBasicStyle ? Color.Wheat : Game1.textColor,
             drawShadow: !this.UseBasicStyle
         );
+
+        this.DrawSearchBox(b);
 
         Rectangle originPanel = new(
             this.xPositionOnScreen + 32,
@@ -251,7 +336,7 @@ public sealed class MinecartMenu : IClickableMenu
             this.DrawCenteredScaledText(
                 b,
                 new Rectangle(this.ContentBounds.X + 12, this.ContentTop + 28, this.ContentBounds.Width - 24, 64),
-                this.helper.Translation.Get("menu.empty"),
+                this.helper.Translation.Get(this.IsSearching ? "menu.search-empty" : "menu.empty"),
                 MenuFont,
                 0.94f,
                 0.78f,
@@ -298,6 +383,81 @@ public sealed class MinecartMenu : IClickableMenu
     {
         int available = Math.Max(1, Game1.uiViewport.Height - ViewportMargin * 2);
         return Math.Min(PreferredMenuHeight, available);
+    }
+
+    private Rectangle SearchBounds
+    {
+        get
+        {
+            int searchWidth = Math.Min(292, Math.Max(1, (this.width - 108) * 44 / 100));
+            return new Rectangle(this.xPositionOnScreen + this.width - 72 - searchWidth,
+                this.yPositionOnScreen + 16, searchWidth, 46);
+        }
+    }
+
+    private Rectangle ClearSearchBounds
+    {
+        get
+        {
+            Rectangle bounds = this.SearchBounds;
+            int buttonWidth = Math.Min(34, bounds.Width);
+            return new Rectangle(bounds.Right - buttonWidth, bounds.Y, buttonWidth, bounds.Height);
+        }
+    }
+
+    private void DrawSearchBox(SpriteBatch b)
+    {
+        Rectangle bounds = this.SearchBounds;
+        bool focused = this.searchBox.Selected;
+        if (this.UseBasicStyle)
+        {
+            this.Fill(b, bounds, new Color(49, 43, 40));
+            this.Outline(b, bounds, focused ? new Color(155, 116, 80) : new Color(115, 86, 63), 2);
+        }
+        else
+        {
+            this.DrawVanillaBox(b, bounds, focused ? DestinationHoverFill : DestinationFill,
+                drawShadow: false, scale: 0.5f);
+        }
+
+        bool hasText = this.searchBox.Text.Length > 0;
+        int right = hasText ? this.ClearSearchBounds.Left - 6 : bounds.Right - 10;
+        int left = bounds.X + 12;
+        float scale = 0.82f;
+        int available = Math.Max(1, right - left - 4);
+        Color color = this.UseBasicStyle
+            ? (hasText ? Color.White : Color.Gray)
+            : (hasText ? Game1.textColor : SubtleTextColor);
+
+        if (!hasText && !focused)
+        {
+            this.DrawLeftCenteredScaledText(b, new Rectangle(left, bounds.Y, available, bounds.Height),
+                this.helper.Translation.Get("menu.search"), MenuFont, scale, 0.60f, color);
+        }
+        else
+        {
+            string visible = this.searchBox.Text;
+            while (visible.Length > 0 && MenuFont.MeasureString(visible).X * scale > available)
+                visible = visible[1..];
+
+            Vector2 position = new(left, bounds.Y + (bounds.Height - MenuFont.LineSpacing * scale) / 2f);
+            b.DrawString(MenuFont, visible, position, color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+
+            if (focused && Game1.currentGameTime.TotalGameTime.TotalMilliseconds % 1000 < 500)
+            {
+                int caretX = left + (int)(MenuFont.MeasureString(visible).X * scale) + 2;
+                this.Fill(b, new Rectangle(caretX, bounds.Y + 10, 2, bounds.Height - 20),
+                    this.UseBasicStyle ? Color.Wheat : Game1.textColor);
+            }
+        }
+
+        if (hasText)
+        {
+            Rectangle clear = this.ClearSearchBounds;
+            bool hovered = clear.Contains(Game1.getMouseX(), Game1.getMouseY());
+            this.DrawCenteredScaledText(b, clear, "X", MenuFont, 0.8f, 0.6f,
+                this.UseBasicStyle ? (hovered ? Color.Wheat : Color.LightGray) : Game1.textColor);
+        }
     }
 
     private int ContentTop => this.yPositionOnScreen + 134;
@@ -373,6 +533,28 @@ public sealed class MinecartMenu : IClickableMenu
     {
         this.visibleRows.Clear();
 
+        if (this.IsSearching)
+        {
+            List<MenuDestination> matches = this.destinationGroups
+                .SelectMany(group => group.Destinations)
+                .Where(destination => MatchesSearch(destination, this.searchQuery))
+                .ToList();
+
+            this.maxScroll = Math.Max(0, matches.Count * (StationHeight + RowGap) - this.ContentHeight);
+            this.scrollOffset = Math.Clamp(this.scrollOffset, 0, this.maxScroll);
+            int searchY = this.ContentTop - this.scrollOffset;
+            int searchWidth = Math.Max(1, this.width - 72 - (this.maxScroll > 0 ? 32 : 0));
+            foreach (MenuDestination match in matches)
+            {
+                this.visibleRows.Add(new MenuRow(
+                    new Rectangle(this.xPositionOnScreen + 36, searchY, searchWidth, StationHeight),
+                    null, match));
+                searchY += StationHeight + RowGap;
+            }
+            this.ClampSelection();
+            return;
+        }
+
         int totalHeight = 0;
         foreach (MenuGroup group in this.destinationGroups)
         {
@@ -421,6 +603,10 @@ public sealed class MinecartMenu : IClickableMenu
 
         foreach (VanillaMinecartDestination destination in this.vanillaMinecarts.GetAvailableDefaultDestinations())
         {
+            if (destination.IsCustomStation && !string.IsNullOrEmpty(this.excludedCustomStationId)
+                && string.Equals(destination.CustomStationId, this.excludedCustomStationId, StringComparison.OrdinalIgnoreCase))
+                continue;
+
             if (!string.IsNullOrEmpty(this.excludedVanillaDestinationId)
                 && destination.Id.Equals(this.excludedVanillaDestinationId, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -458,6 +644,7 @@ public sealed class MinecartMenu : IClickableMenu
             return;
 
         MenuDestination destination = row.Destination;
+        this.ReleaseSearchFocus();
         Game1.exitActiveMenu();
 
         bool success;
@@ -498,6 +685,7 @@ public sealed class MinecartMenu : IClickableMenu
         if (origin is null)
             return;
 
+        this.ReleaseSearchFocus();
         Game1.playSound("smallSelect");
         Game1.activeClickableMenu = new StationEditMenu(
             this.helper,
@@ -540,6 +728,9 @@ public sealed class MinecartMenu : IClickableMenu
 
     private void SetSelectedCategoryCollapsed(bool collapsed)
     {
+        if (this.IsSearching)
+            return;
+
         string? category = this.GetSelectedCategoryContext();
         if (category is null)
             return;
@@ -796,7 +987,7 @@ public sealed class MinecartMenu : IClickableMenu
         this.DrawLeftCenteredScaledText(
             b,
             new Rectangle(row.Bounds.X + 18, row.Bounds.Y, row.Bounds.Width - 36, row.Bounds.Height),
-            row.Destination!.Name,
+            this.IsSearching ? $"{row.Destination!.Name}  ·  {row.Destination.Category}" : row.Destination!.Name,
             MenuFont,
             DestinationScale,
             0.78f,
